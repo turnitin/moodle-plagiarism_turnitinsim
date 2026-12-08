@@ -275,7 +275,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         break;
 
                     case TURNITINSIM_SUBMISSION_STATUS_COMPLETE:
-                        $score = $submission->getoverallscore() . '%';
                         $submissionid = $submission->getid();
                         $score = $submission->getoverallscore();
                         $csssuffix = match (true) {
@@ -288,6 +287,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                             default       => ''
                         };
                         $orcolour = ' turnitinsim_or_score_colour_' . $csssuffix;
+                        $score = $score . '%';
                         $status = html_writer::tag('div', $score, array('class' => 'turnitinsim_or_score' . $orcolour));
                         break;
 
