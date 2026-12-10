@@ -45,6 +45,35 @@ require_once( __DIR__ . '/classes/task.class.php' );
 class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
 
     /**
+     * Queue submission link handlers once per page.
+     */
+    public static function load_page_js(): void {
+        global $PAGE;
+
+        if ($PAGE->requires->should_create_one_time_item_now('plagiarism_turnitinsim_submission_js')) {
+            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
+            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/cv_launch', 'openCv');
+            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/resend_submission', 'resendSubmission');
+        }
+        self::load_eula_js();
+    }
+
+    /**
+     * Queue the EULA response handler once per page.
+     */
+    private static function load_eula_js(): void {
+        global $PAGE;
+
+        if (!$PAGE->requires->should_create_one_time_item_now('plagiarism_turnitinsim_eula_js')) {
+            return;
+        }
+        $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
+        $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
+        $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
+        $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
+    }
+
+    /**
      * Add settings form elements to either defaults form or assignment settings form
      *
      * @param object $mform - Moodle form
@@ -145,20 +174,9 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
      * @throws moodle_exception
      */
     public function get_links($linkarray) {
-        global $DB, $OUTPUT, $PAGE, $USER;
+        global $DB, $OUTPUT, $USER;
 
-        // Require the relevant JS modules.  Only include once.
-        static $jsloaded;
-        if (empty($jsloaded)) {
-            $jsloaded = true;
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/cv_launch', 'openCv');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/resend_submission', 'resendSubmission');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
-        }
+        self::load_page_js();
         $output = '';
 
         // Don't show links for certain file types as they won't have been submitted to Turnitin.
@@ -454,7 +472,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
      * @throws dml_exception
      */
     public function print_disclosure($cmid, $submissiontype = 'file') {
-        global $CFG, $PAGE, $USER;
+        global $CFG, $USER;
 
         // Avoid printing the EULA acceptance box more than once.
         // Allowed for unit testing otherwise only the first test that calls this would work.
@@ -502,10 +520,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             }
 
             // Require the JS module to handle the user's eula response.
-            $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
+            self::load_eula_js();
 
             // Link to open the Turnitin EULA in a new tab.
             $eulaurl = get_config('plagiarism_turnitinsim', 'turnitin_eula_url');
