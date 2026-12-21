@@ -118,6 +118,7 @@ $string['taskoutputlatesteularetrieved'] = 'EULA version {$a} retrieved.';
 $string['taskoutputlatesteulanotretrieved'] = 'Latest EULA version could not be retrieved';
 $string['taskoutputlatesteularetrievalfailure'] = 'Latest EULA version call failed.';
 $string['taskoutputfailedconnection'] = 'There was a problem connecting to the Turnitin API';
+$string['cvlaunchfailed'] = 'Unable to open the Similarity Report. You may not have permission to view it.';
 $string['taskoutputfailedcvlaunchurl'] = 'There was a problem requesting a Turnitin Viewer URL from the Turnitin API for submission id: {$a}';
 $string['taskoutputfailedreportrequest'] = 'There was a problem requesting an originality report generation from the Turnitin API for submission id: {$a}';
 $string['taskoutputfailedscorerequest'] = 'There was a problem requesting an originality report score from the Turnitin API for submission id: {$a}';
