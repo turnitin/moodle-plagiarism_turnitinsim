@@ -30,6 +30,8 @@ require_once(__DIR__."/../lib.php");
 require_once(__DIR__ . '/../classes/submission.class.php');
 require_once(__DIR__ . '/../classes/request.class.php');
 
+require_login();
+
 $action = required_param('action', PARAM_ALPHAEXT);
 $submissionid = required_param('submissionid', PARAM_INT);
 

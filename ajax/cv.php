@@ -28,6 +28,8 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__."/../../../config.php");
 require_once(__DIR__."/../lib.php");
 
+require_login();
+
 $action = required_param('action', PARAM_ALPHAEXT);
 $submissionid = required_param('submissionid', PARAM_INT);
 
