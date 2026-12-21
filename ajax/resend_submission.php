@@ -23,29 +23,36 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+define('AJAX_SCRIPT', true);
+
 require_once(__DIR__."/../../../config.php");
 require_once(__DIR__."/../lib.php");
-require_once( __DIR__ . '/../classes/submission.class.php' );
-require_once( __DIR__ . '/../classes/request.class.php' );
+require_once(__DIR__ . '/../classes/submission.class.php');
+require_once(__DIR__ . '/../classes/request.class.php');
 
 require_login();
 
-// Get any params passed in.
 $action = required_param('action', PARAM_ALPHAEXT);
-$submissionid = optional_param('submissionid', 0, PARAM_INT);
+$submissionid = required_param('submissionid', PARAM_INT);
+
+require_sesskey();
+
+@header('Content-Type: application/json; charset=utf-8');
 
 switch ($action) {
     case "resubmit_event":
-        if (!confirm_sesskey()) {
-            throw new moodle_exception('invalidsesskey', 'error');
-        }
-
-        $tssubmission = new plagiarism_turnitinsim_submission(new plagiarism_turnitinsim_request(), $submissionid);
+        $tssubmission = plagiarism_turnitinsim_submission::require_access(
+            $submissionid,
+            plagiarism_turnitinsim_submission::ACCESS_MANAGE
+        );
         $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_QUEUED);
         $tssubmission->settiiattempts(0);
         $tssubmission->settiiretrytime(0);
         $tssubmission->seterrormessage('');
         $tssubmission->update();
-
+        echo json_encode(['success' => true]);
         break;
+
+    default:
+        throw new moodle_exception('invalidparameter', 'debug');
 }
