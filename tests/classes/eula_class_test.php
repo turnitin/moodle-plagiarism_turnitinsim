@@ -154,7 +154,7 @@ class eula_class_test extends advanced_testcase {
         // Insert a user to the TII table.
         $user = new stdClass();
         $user->userid = $submission['student']->id;
-        $user->turnitinid = (new handle_deprecation)->create_uuid();
+        $user->turnitinid = \core\uuid::generate();
         $DB->insert_record('plagiarism_turnitinsim_users', $user);
 
         // Check the data.
@@ -245,9 +245,9 @@ class eula_class_test extends advanced_testcase {
         $result = $tseula->get_eula_status($cm->id, 'file', $this->student->id);
 
         $eulaurl = get_config('plagiarism_turnitinsim', 'turnitin_eula_url');
-        handle_deprecation::assertcontains($this,
+        $this->assertStringContainsString(
             get_string('eulalink', 'plagiarism_turnitinsim', $eulaurl), $result['eula-confirm']);
-        handle_deprecation::assertcontains($this,
+        $this->assertStringContainsString(
             get_string('submissiondisplayerror:eulanotaccepted_help', 'plagiarism_turnitinsim'), $result['eula-status']);
     }
 
@@ -317,9 +317,9 @@ class eula_class_test extends advanced_testcase {
         $result = $tseula->get_eula_status($cm->id, 'file', $this->instructor->id);
 
         $eulaurl = get_config('plagiarism_turnitinsim', 'turnitin_eula_url');
-        handle_deprecation::assertcontains($this,
+        $this->assertStringContainsString(
             get_string('eulalink', 'plagiarism_turnitinsim', $eulaurl), $result['eula-confirm']);
-        handle_deprecation::assertcontains($this,
+        $this->assertStringContainsString(
             get_string('submissiondisplayerror:eulanotaccepted_help', 'plagiarism_turnitinsim'), $result['eula-status']);
     }
 }
