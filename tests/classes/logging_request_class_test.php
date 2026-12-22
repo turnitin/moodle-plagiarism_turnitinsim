@@ -28,6 +28,7 @@ defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/plagiarism/turnitinsim/lib.php');
 require_once($CFG->dirroot . '/plagiarism/turnitinsim/tests/utilities.php');
+require_once($CFG->dirroot . '/plagiarism/turnitinsim/classes/logging_request_event_info.class.php');
 
 /**
  * Tests for Turnitin Integrity submission class.
@@ -87,6 +88,36 @@ class logging_request_class_test extends advanced_testcase {
         $tsloggingrequest = new plagiarism_turnitinsim_logging_request('Error', $tsrequest);
 
         $tsloggingrequest->send_error_to_turnitin();
+    }
+
+    /**
+     * Test that secrets are never included in the remote logging payload.
+     */
+    public function test_send_error_to_turnitin_never_sends_secrets() {
+        $this->resetAfterTest();
+
+        set_config('turnitinapikey', 'mysecretapikey', 'plagiarism_turnitinsim');
+        set_config('turnitin_webhook_secret', 'mywebhooksecret', 'plagiarism_turnitinsim');
+
+        $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
+            ->onlyMethods(['send_request'])
+            ->getMock();
+        $tsrequest->set_apikey('mysecretapikey');
+
+        $tsrequest->expects($this->once())
+            ->method('send_request')
+            ->with(TURNITINSIM_ENDPOINT_LOGGING, $this->callback(function($body) {
+                $payload = json_decode($body, true);
+                return !array_key_exists('api_key', $payload)
+                    && !array_key_exists('webhook_secret', $payload)
+                    && strpos($body, 'mysecretapikey') === false
+                    && strpos($body, 'mywebhooksecret') === false;
+            }))
+            ->willReturn('');
+
+        $eventinfo = new plagiarism_turnitinsim_logging_request_event_info('callback.php', [], '{}');
+        $tsloggingrequest = new plagiarism_turnitinsim_logging_request('Error', $tsrequest);
+        $tsloggingrequest->send_error_to_turnitin(null, $eventinfo, true);
     }
 
 }

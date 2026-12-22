@@ -999,9 +999,56 @@ function plagiarism_turnitinsim_coursemodule_edit_post_actions($data, $course) {
     }
 
     $form = new plagiarism_turnitinsim_settings();
+
+    // Frozen settings fields are still submitted, so the capability must be enforced server-side.
+    if (!has_capability('plagiarism/turnitinsim:enable', context_course::instance($course->id))) {
+        plagiarism_turnitinsim_apply_default_module_settings($form, $data);
+        return $data;
+    }
+
     $form->save_module_settings($data);
 
     return $data;
+}
+
+/**
+ * Apply the site default Turnitin settings to a module added via the edit form, ignoring any submitted values.
+ *
+ * Used when the user cannot configure the plugin, mirroring the frozen defaults they were shown.
+ * Updates and programmatic creation (no form 'add' field) leave settings unchanged.
+ *
+ * @param plagiarism_turnitinsim_settings $form The settings object.
+ * @param stdClass $data The module form data.
+ * @throws dml_exception
+ */
+function plagiarism_turnitinsim_apply_default_module_settings($form, $data) {
+    global $DB;
+
+    if (empty($data->add) || $DB->record_exists('plagiarism_turnitinsim_mod', array('cm' => $data->coursemodule))) {
+        return;
+    }
+
+    $defaults = $DB->get_record('plagiarism_turnitinsim_mod', array('cm' => 0));
+    if (empty($defaults)) {
+        return;
+    }
+
+    // Mirror what the frozen form would have submitted for this module type.
+    $settings = new stdClass();
+    $settings->coursemodule = $data->coursemodule;
+    $settings->turnitinenabled = $defaults->turnitinenabled;
+    if ($data->modulename == 'assign') {
+        $settings->reportgenoptions['reportgeneration'] = $defaults->reportgeneration;
+    }
+    if (property_exists($data, 'submissiondrafts')) {
+        $settings->queuedrafts = $defaults->queuedrafts;
+    }
+    $settings->indexoptions['addtoindex'] = $defaults->addtoindex;
+    $settings->excludeoptions['excludebiblio'] = $defaults->excludebiblio;
+    $settings->excludeoptions['excludequotes'] = $defaults->excludequotes;
+    $settings->accessoptions['accessstudents'] = $defaults->accessstudents;
+
+    $form->save_module_settings($settings);
 }
 
 /**
