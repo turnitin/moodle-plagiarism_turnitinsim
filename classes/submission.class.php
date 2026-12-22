@@ -210,6 +210,83 @@ class plagiarism_turnitinsim_submission {
     }
 
     /**
+     * Whether an instructor may resend this submission to Turnitin.
+     *
+     * Only submissions that were never sent, or that failed with a generic (possibly transient) error.
+     * Do not resend submission errors with a dedicated display string (e.g. too large, cannot extract text) are permanent, and every other
+     * status is awaiting EULA acceptance, in flight, or complete.
+     *
+     * @return bool
+     */
+    public function is_resendable(): bool {
+        if ($this->getstatus() === TURNITINSIM_SUBMISSION_STATUS_NOT_SENT) {
+            return true;
+        }
+
+        if ($this->getstatus() !== TURNITINSIM_SUBMISSION_STATUS_ERROR) {
+            return false;
+        }
+
+        return !get_string_manager()->string_exists(
+            self::get_error_string_identifier((string)$this->geterrormessage()),
+            'plagiarism_turnitinsim'
+        );
+    }
+
+    /**
+     * Get the language string identifier used to display an error message.
+     *
+     * @param string $errormessage The stored error message.
+     * @return string
+     */
+    public static function get_error_string_identifier(string $errormessage): string {
+        return 'submissiondisplayerror:' . strtolower(str_replace('_', '', $errormessage));
+    }
+
+    /**
+     * Queue this submission to be sent to Turnitin again, if it is resendable.
+     *
+     * The update only applies if the stored status and error are unchanged since this object was loaded, so a
+     * concurrent cron run or a duplicate request cannot re-queue a submission that has moved on.
+     *
+     * @return bool True if the submission is now queued.
+     */
+    public function requeue_for_resend(): bool {
+        global $DB;
+
+        if (empty($this->getid()) || !$this->is_resendable()) {
+            return false;
+        }
+
+        $DB->execute(
+            "UPDATE {plagiarism_turnitinsim_sub}
+                SET status = :queued, tiiattempts = 0, tiiretrytime = 0, errormessage = :emptyerror
+              WHERE id = :id
+                AND status = :status
+                AND COALESCE(errormessage, '') = :errormessage",
+            [
+                'queued' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+                'emptyerror' => '',
+                'id' => $this->getid(),
+                'status' => $this->getstatus(),
+                'errormessage' => (string)$this->geterrormessage(),
+            ]
+        );
+
+        $record = $DB->get_record('plagiarism_turnitinsim_sub', ['id' => $this->getid()], 'status, tiiattempts');
+        if (!$record || $record->status !== TURNITINSIM_SUBMISSION_STATUS_QUEUED) {
+            return false;
+        }
+
+        $this->setstatus(TURNITINSIM_SUBMISSION_STATUS_QUEUED);
+        $this->settiiattempts(0);
+        $this->settiiretrytime(0);
+        $this->seterrormessage('');
+
+        return true;
+    }
+
+    /**
      * Set the generation time for a paper.
      *
      * @param bool $generated true if originality report has been generated.

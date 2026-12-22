@@ -248,7 +248,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             $submissionid = '';
             $eulaconfirm = '';
             $status = '';
-            $showresubmitlink = false;
             $submission = null;
 
             // The links for forum posts get shown to all users.
@@ -281,7 +280,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                     case TURNITINSIM_SUBMISSION_STATUS_NOT_SENT:
                         $status = html_writer::tag('span', get_string('submissiondisplaystatus:notsent',
                             'plagiarism_turnitinsim'));
-                        $showresubmitlink = true;
                         break;
 
                     case TURNITINSIM_SUBMISSION_STATUS_CREATED:
@@ -314,7 +312,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         $statusset = $eula->get_eula_status($cm->id, $submission->gettype(), $submission->getuserid());
                         $status = $statusset['eula-status'];
                         $eulaconfirm = $statusset['eula-confirm'];
-                        $showresubmitlink = false;
 
                         break;
 
@@ -323,13 +320,10 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         $errorstrsuffix = strtolower(str_replace("_", "", $submission->geterrormessage()));
 
                         // Check if a string exists for this error and display it, otherwise use a generic one.
-                        if (get_string_manager()->string_exists('submissiondisplayerror:' . $errorstrsuffix,
-                            'plagiarism_turnitinsim')) {
-                            $errorstring = 'submissiondisplayerror:' . $errorstrsuffix;
-                        } else {
-                            $errorstring = 'submissiondisplayerror:generic';
-                            $showresubmitlink = true;
-                        }
+                        $errorstring = $submission->is_resendable()
+                            ? 'submissiondisplayerror:generic'
+                            : plagiarism_turnitinsim_submission::get_error_string_identifier(
+                                (string)$submission->geterrormessage());
 
                         // Show a help icon with more information.
                         $erroricon = $OUTPUT->help_icon($errorstring, 'plagiarism_turnitinsim');
@@ -345,7 +339,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         break;
 
                     default:
-                        // Unknown submission status. Should never happen but adding a resubmit link in case.
+                        // Unknown submission status. Should never happen.
                         $helpicon = $OUTPUT->help_icon('submissiondisplayerror:unknown', 'plagiarism_turnitinsim');
 
                         $status = html_writer::tag(
@@ -353,7 +347,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                             get_string('submissiondisplaystatus:unknown', 'plagiarism_turnitinsim') . $helpicon,
                             array('class' => 'tii_status_text')
                         );
-                        $showresubmitlink = true;
                         break;
                 }
 
@@ -387,7 +380,8 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             $turnitinicon = $OUTPUT->pix_icon('turnitin-icon', '', 'plagiarism_turnitinsim', array('class' => 'tii_icon'));
 
             // Render a resubmit link for instructors if necessary.
-            $resubmitlink = ($instructor && $showresubmitlink) ? $this->render_resubmit_link($submission->getid()) : '';
+            $resubmitlink = ($instructor && $submission && $submission->is_resendable())
+                ? $this->render_resubmit_link($submission->getid()) : '';
 
             // Output rendered status, eula prompt, and resubmission link if applicable.
             $towrite = $eulaconfirm ?? '';
