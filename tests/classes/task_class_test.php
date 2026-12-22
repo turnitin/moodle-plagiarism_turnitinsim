@@ -66,7 +66,7 @@ class task_class_test extends advanced_testcase {
 
         // Mock settings class and get_enabled_features method.
         $tssettings = $this->getMockBuilder(plagiarism_turnitinsim_settings::class)
-            ->setMethods(['get_enabled_features'])
+            ->onlyMethods(['get_enabled_features'])
             ->getMock();
 
         // Get features enabled to return.
@@ -91,7 +91,7 @@ class task_class_test extends advanced_testcase {
 
         // Mock API callback request class and send call.
         $tscallback = $this->getMockBuilder(plagiarism_turnitinsim_callback::class)
-            ->setMethods(['create_webhook'])
+            ->onlyMethods(['create_webhook'])
             ->getMock();
 
         // Mock get_webhook request method.
@@ -117,7 +117,7 @@ class task_class_test extends advanced_testcase {
 
         // Mock API eula request class and get latest version call.
         $tseula = $this->getMockBuilder(plagiarism_turnitinsim_eula::class)
-            ->setMethods(['get_latest_version'])
+            ->onlyMethods(['get_latest_version'])
             ->getMock();
 
         // Set latest EULA version.
@@ -149,7 +149,7 @@ class task_class_test extends advanced_testcase {
 
         // Mock settings class and get_enabled_features method.
         $tssettings = $this->getMockBuilder(plagiarism_turnitinsim_settings::class)
-            ->setMethods(['get_enabled_features'])
+            ->onlyMethods(['get_enabled_features'])
             ->getMock();
 
         // Get features enabled to return.

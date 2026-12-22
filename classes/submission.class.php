@@ -210,6 +210,40 @@ class plagiarism_turnitinsim_submission {
     }
 
     /**
+     * Whether an instructor may resend this submission to Turnitin.
+     *
+     * Only submissions that were never sent, or that failed with a generic (possibly transient) error.
+     * Do not resend submission errors with a dedicated display string (e.g. too large, cannot extract text) are permanent, and every other
+     * status is awaiting EULA acceptance, in flight, or complete.
+     *
+     * @return bool
+     */
+    public function is_resendable(): bool {
+        if ($this->getstatus() === TURNITINSIM_SUBMISSION_STATUS_NOT_SENT) {
+            return true;
+        }
+
+        if ($this->getstatus() !== TURNITINSIM_SUBMISSION_STATUS_ERROR) {
+            return false;
+        }
+
+        return !get_string_manager()->string_exists(
+            self::get_error_string_identifier((string)$this->geterrormessage()),
+            'plagiarism_turnitinsim'
+        );
+    }
+
+    /**
+     * Get the language string identifier used to display an error message.
+     *
+     * @param string $errormessage The stored error message.
+     * @return string
+     */
+    public static function get_error_string_identifier(string $errormessage): string {
+        return 'submissiondisplayerror:' . strtolower(str_replace('_', '', $errormessage));
+    }
+
+    /**
      * Set the generation time for a paper.
      *
      * @param bool $generated true if originality report has been generated.
@@ -421,7 +455,7 @@ class plagiarism_turnitinsim_submission {
         }
 
         // Create group related metadata.
-        $request['metadata'] = $this->create_group_metadata();
+        $request['metadata'] = $this->create_group_metadata() ?: array();
 
         // Add owners to the metadata.
         $request['metadata']['owners'] = $this->create_owners_metadata();
@@ -609,7 +643,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to add file to submission.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_UPLOAD_SUBMISSION;
-            $endpoint = str_replace('{{submission_id}}', $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, $request, 'PUT', 'submission');
             $responsedata = json_decode($response);
 
@@ -785,7 +819,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to generate report.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_SIMILARITY_REPORT;
-            $endpoint = str_replace('{{submission_id}}', $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode($request), 'PUT');
             $responsedata = json_decode($response);
 
@@ -826,7 +860,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to get report score.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_SIMILARITY_REPORT;
-            $endpoint = str_replace('{{submission_id}}', $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode(array()), 'GET');
             $responsedata = json_decode($response);
 
@@ -1080,7 +1114,7 @@ class plagiarism_turnitinsim_submission {
 
         // Make request to get cloud viewer launch url.
         $endpoint = TURNITINSIM_ENDPOINT_CV_LAUNCH;
-        $endpoint = str_replace('{{submission_id}}', $this->getturnitinid(), $endpoint);
+        $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
 
         // Build request.
         $lang = $this->tsrequest->get_language();
@@ -1132,17 +1166,19 @@ class plagiarism_turnitinsim_submission {
     public function is_submission_anonymous() {
         global $DB;
 
-        // Get module details.
+        // Hide Student's Identity at the plugin settings level overrides module blind marking settings.
+        if (get_config('plagiarism_turnitinsim', 'turnitinhideidentity')) {
+            return true;
+        }
+
         $cm = get_coursemodule_from_id('', $this->getcm());
+        if (!$cm) {
+            return false;
+        }
         $moduledata = $DB->get_record($cm->modname, array('id' => $cm->instance));
 
-        // Check if Hide Student's Identity is set at the plugin settings level, otherwise go by module blind marking settings.
-        $turnitinhideidentity = get_config('plagiarism_turnitinsim', 'turnitinhideidentity');
-
         // Check if blind marking is on and revealidentities is not set yet.
-        $blindon = (!empty($moduledata->blindmarking) && empty($moduledata->revealidentities));
-        
-        return $blindon || $turnitinhideidentity;
+        return !empty($moduledata->blindmarking) && empty($moduledata->revealidentities);
     }
 
     /**
@@ -1154,7 +1190,7 @@ class plagiarism_turnitinsim_submission {
     public function get_submission_info() {
         try {
             $endpoint = TURNITINSIM_ENDPOINT_GET_SUBMISSION_INFO;
-            $endpoint = str_replace('{{submission_id}}', $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode(array()), 'GET');
 
             return json_decode($response);

@@ -45,6 +45,9 @@ switch ($action) {
             $submissionid,
             plagiarism_turnitinsim_submission::ACCESS_MANAGE
         );
+        if (!$tssubmission->is_resendable()) {
+            throw new moodle_exception('errorsubmissionnotresendable', 'plagiarism_turnitinsim');
+        }
         $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_QUEUED);
         $tssubmission->settiiattempts(0);
         $tssubmission->settiiretrytime(0);
