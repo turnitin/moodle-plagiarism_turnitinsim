@@ -41,7 +41,7 @@ class settings_class_test extends advanced_testcase {
         global $CFG;
 
         // Set API details in config.
-        set_config('turnitinapiurl', 'http://www.example.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', 1234, 'plagiarism_turnitinsim');
         set_config('turnitinenablelogging', 0, 'plagiarism_turnitinsim');
 

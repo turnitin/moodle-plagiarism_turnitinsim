@@ -424,12 +424,15 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
 
     /**
      * Check whether the plugin is configured to connect to Turnitin.
+     *
+     * An API URL that fails plagiarism_turnitinsim_request::normalise_api_url() counts as not configured,
+     * so sites with a previously stored invalid URL report it instead of silently failing every request.
      */
     public function is_plugin_configured() {
         $turnitinapiurl = get_config('plagiarism_turnitinsim', 'turnitinapiurl');
         $turnitinapikey = get_config('plagiarism_turnitinsim', 'turnitinapikey');
 
-        return (empty($turnitinapiurl) || empty($turnitinapikey)) ? false : true;
+        return !empty($turnitinapikey) && plagiarism_turnitinsim_request::normalise_api_url($turnitinapiurl) !== false;
     }
 
     /**

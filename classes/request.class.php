@@ -34,6 +34,22 @@ require_once($CFG->dirroot . '/plagiarism/turnitinsim/lib.php');
 class plagiarism_turnitinsim_request {
 
     /**
+     * Domains that the API URL host must be a subdomain of.
+     *
+     * Any subdomain is accepted because tenant hostnames are not known in advance. This is an accepted risk:
+     * turnitin.com, turnitin.dev and turnitin.org use wildcard DNS pointing at Turnitin infrastructure, so a
+     * stale subdomain record is the main way a matching host could be controlled by someone else.
+     */
+    const ALLOWED_API_DOMAINS = [
+        'turnitin.com',
+        'turnitinuk.com',
+        'turnitin.net',
+        'turnitin.dev',
+        'turnitin.org',
+        'tii-sandbox.com',
+    ];
+
+    /**
      * @var
      */
     public $headers;
@@ -69,12 +85,58 @@ class plagiarism_turnitinsim_request {
         if ($plugin->is_plugin_configured()) {
             $pluginconfig = get_config('plagiarism_turnitinsim');
 
-            $this->set_apiurl(rtrim($pluginconfig->turnitinapiurl, '/'));
+            $this->set_apiurl(self::normalise_api_url($pluginconfig->turnitinapiurl));
             $this->set_apikey($pluginconfig->turnitinapikey);
             $this->logger = ($pluginconfig->turnitinenablelogging) ? new plagiarism_turnitinsim_logger() : false;
 
             $this->set_headers();
         }
+    }
+
+    /**
+     * Validate a Turnitin API URL and normalise it to its base form.
+     *
+     * Accepts https://<host> or https://<host>/api (ignoring trailing slashes) and returns https://<host>,
+     * where <host> is a subdomain of one of ALLOWED_API_DOMAINS.
+     * Rejects other schemes, credentials, ports, query strings, fragments, other paths and control characters.
+     *
+     * @param mixed $url The URL to validate.
+     * @return string|false The normalised URL, or false if the URL is not acceptable.
+     */
+    public static function normalise_api_url($url) {
+        if (!is_string($url)) {
+            return false;
+        }
+
+        $url = rtrim(trim($url), '/');
+        if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url)) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        if ($parts === false || strtolower($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])) {
+            return false;
+        }
+
+        foreach (['user', 'pass', 'port', 'query', 'fragment'] as $component) {
+            if (isset($parts[$component])) {
+                return false;
+            }
+        }
+
+        if (!in_array($parts['path'] ?? '', ['', '/api'], true)) {
+            return false;
+        }
+
+        $host = strtolower($parts['host']);
+        $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+        foreach (self::ALLOWED_API_DOMAINS as $domain) {
+            if (preg_match('/^(?:' . $label . '\.)+' . preg_quote($domain, '/') . '$/D', $host)) {
+                return 'https://' . $host;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -114,14 +176,22 @@ class plagiarism_turnitinsim_request {
     public function send_request($endpoint, $requestbody, $method, $requesttype = 'general', $isasync = false) {
         global $CFG;
 
+        $tiiurl = self::normalise_api_url($this->get_apiurl());
+        if ($tiiurl === false) {
+            if ($this->logger) {
+                $this->logger->error('Request not sent: the Turnitin API URL is invalid.');
+            }
+            $result = new stdClass();
+            $result->httpstatus = '';
+            return json_encode($result);
+        }
+
         // Attach content type to headers if this is not a submission.
         if ($requesttype == 'general' || $requesttype === 'logging') {
             if (!in_array('Content-Type: application/json', $this->headers)) {
                 $this->headers[] = 'Content-Type: application/json';
             }
         }
-
-        $tiiurl = $this->get_apiurl();
 
         if ($this->logger) {
             $this->logger->info('[' . $method . '] Request to: ' . $tiiurl . $endpoint);
@@ -136,7 +206,9 @@ class plagiarism_turnitinsim_request {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $tiiurl . $endpoint);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        // Redirects could forward the API key to a host or scheme that normalise_api_url() would reject.
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
 
         $useragentstring = 'Moodle/' . $CFG->version . ' TiiIntegrityPlugin/' . get_config('plagiarism_turnitinsim', 'version');
         curl_setopt($ch, CURLOPT_USERAGENT, $useragentstring);
@@ -243,17 +315,13 @@ class plagiarism_turnitinsim_request {
      */
     public function test_connection($apiurl, $apikey) {
 
-        // Strip any trailing / chars from api url.
-        $apiurl = rtrim($apiurl, '/');
-
-        $validurlregex = '/.+\.(turnitin\.com|turnitinuk\.com|turnitin\.dev|turnitin\.org|tii-sandbox\.com)(\/api)?$/m';
-
         if (empty($apikey) || empty($apiurl)) {
             $data["connection_status"] = TURNITINSIM_HTTP_BAD_REQUEST;
             return json_encode($data);
         }
 
-        if (!preg_match($validurlregex, $apiurl)) {
+        $normalisedurl = self::normalise_api_url($apiurl);
+        if ($normalisedurl === false) {
             $data["connection_status"] = TURNITINSIM_HTTP_BAD_REQUEST;
 
             if ($this->logger) {
@@ -262,9 +330,7 @@ class plagiarism_turnitinsim_request {
             return json_encode($data);
         }
 
-        $apiurl = str_replace("/api", '', $apiurl);
-
-        $this->set_apiurl($apiurl);
+        $this->set_apiurl($normalisedurl);
         $this->set_apikey($apikey);
         $this->set_headers();
 

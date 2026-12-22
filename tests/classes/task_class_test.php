@@ -36,7 +36,7 @@ class task_class_test extends advanced_testcase {
     /**
      * An example API URL used for unit testing.
      */
-    const TURNITINSIM_API_URL = 'http://test.turnitin.com';
+    const TURNITINSIM_API_URL = 'https://test.turnitin.com';
 
     /**
      * An example API key used for unit testing.
@@ -50,7 +50,7 @@ class task_class_test extends advanced_testcase {
         global $CFG;
 
         // Set plugin as enabled in config for this module type.
-        set_config('turnitinapiurl', 'http://www.example.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.dev', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', 1234, 'plagiarism_turnitinsim');
         set_config('turnitinenablelogging', 0, 'plagiarism_turnitinsim');
 
@@ -228,7 +228,7 @@ class task_class_test extends advanced_testcase {
         $this->resetAfterTest();
 
         // Set plugin as not enabled in config for this module type.
-        set_config('turnitinapiurl', 'test.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', '123456', 'plagiarism_turnitinsim');
 
         $tstask = new plagiarism_turnitinsim_task();

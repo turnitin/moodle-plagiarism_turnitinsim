@@ -136,6 +136,24 @@ class plagiarism_turnitinsim_setup_form extends moodleform {
     }
 
     /**
+     * Validate the submitted form data.
+     *
+     * @param array $data The submitted data.
+     * @param array $files The submitted files.
+     * @return array Errors keyed by element name.
+     */
+    public function validation($data, $files) {
+        $errors = parent::validation($data, $files);
+
+        if (!empty($data['turnitinapiurl'])
+                && plagiarism_turnitinsim_request::normalise_api_url($data['turnitinapiurl']) === false) {
+            $errors['turnitinapiurl'] = get_string('invalidurl', 'error');
+        }
+
+        return $errors;
+    }
+
+    /**
      * Display the form, saving the contents of the output buffer overriding Moodle's
      * display function that prints to screen when called
      *
@@ -171,20 +189,9 @@ class plagiarism_turnitinsim_setup_form extends moodleform {
             }
         }
 
-        $validurlregexwithapi = '/.+\.(turnitin\.com|turnitinuk\.com|turnitin\.dev|turnitin\.org|tii-sandbox\.com)\/api$/m';
-
-        if ((!empty($data->turnitinapiurl))) {
-            // Strip any trailing / chars from api url.
-            $apiurl = rtrim($data->turnitinapiurl, '/');
-            if (preg_match($validurlregexwithapi, $apiurl)) {
-                $logger = new plagiarism_turnitinsim_logger();
-                $logger->info('Stripping /api from Turnitin URL on save: ', array($apiurl));
-                $turnitinapiurl = str_replace("/api", '', $apiurl);
-            } else {
-                $turnitinapiurl = $apiurl;
-            }
-        } else {
-            $turnitinapiurl = '';
+        $turnitinapiurl = '';
+        if (!empty($data->turnitinapiurl)) {
+            $turnitinapiurl = plagiarism_turnitinsim_request::normalise_api_url($data->turnitinapiurl) ?: '';
         }
 
         $turnitinapikey = (!empty($data->turnitinapikey)) ? $data->turnitinapikey : '';

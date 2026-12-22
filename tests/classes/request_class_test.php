@@ -40,7 +40,7 @@ class request_class_test extends advanced_testcase {
      */
     public function setUp(): void {
         // Set plugin as enabled in config for this module type.
-        set_config('turnitinapiurl', 'http://www.example.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', 1234, 'plagiarism_turnitinsim');
         set_config('turnitinenablelogging', 0, 'plagiarism_turnitinsim');
     }
@@ -88,46 +88,136 @@ class request_class_test extends advanced_testcase {
                 $responsesuccess, $responsefailure);
 
         // Test connection.
-        $result = $tsrequest->test_connection("http://test.turnitin.com/api", "key");
+        $result = $tsrequest->test_connection("https://test.turnitin.com/api", "key");
 
         // Test that the connection was successful.
         $responsesuccessparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_OK, $responsesuccessparsed['connection_status']);
 
         // Test connection.
-        $result = $tsrequest->test_connection("http://test.turnitin.org/api", "key");
+        $result = $tsrequest->test_connection("https://test.turnitin.org/api", "key");
 
         // Test that the connection was successful.
         $responsesuccessparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_OK, $responsesuccessparsed['connection_status']);
 
         // Test connection.
-        $result = $tsrequest->test_connection("http://test.turnitin.dev/api", "key");
+        $result = $tsrequest->test_connection("https://test.turnitin.dev/api", "key");
 
         // Test that the connection was successful.
         $responsesuccessparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_OK, $responsesuccessparsed['connection_status']);
 
         // Test connection.
-        $result = $tsrequest->test_connection("http://test.turnitinuk.com/api", "key");
+        $result = $tsrequest->test_connection("https://test.turnitinuk.com/api", "key");
 
         // Test that the connection was successful.
         $responsesuccessparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_OK, $responsesuccessparsed['connection_status']);
 
         // Test connection.
-        $result = $tsrequest->test_connection("http://test.tii-sandbox.com/api", "key");
+        $result = $tsrequest->test_connection("https://test.tii-sandbox.com/api", "key");
 
         // Test that the connection was successful.
         $responsesuccessparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_OK, $responsesuccessparsed['connection_status']);
 
         // Test connection when expecting a failure.
-        $result = $tsrequest->test_connection("http://test.turnitin.com/api", "key");
+        $result = $tsrequest->test_connection("https://test.turnitin.com/api", "key");
 
         // Test that the connection failed.
         $responsefailedparsed = (array)json_decode($result);
         $this->assertEquals(TURNITINSIM_HTTP_BAD_REQUEST, $responsefailedparsed['connection_status']);
+    }
+
+    /**
+     * Test that connection test rejects URLs that previously bypassed the domain check, without sending a request.
+     */
+    public function test_connection_test_rejects_bypass_urls() {
+        $this->resetAfterTest();
+
+        $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
+            ->onlyMethods(['send_request'])
+            ->getMock();
+        $tsrequest->expects($this->never())->method('send_request');
+
+        $urls = [
+            'https://evil.com/x.turnitin.com',
+            'https://evil.com?a.turnitin.com',
+            'https://evil.com#.turnitin.com',
+            'https://169.254.169.254/.turnitin.com',
+            "https://evil.com\nx.turnitin.com",
+            'https://acme.turnitin.com.evil.com',
+            'http://test.turnitin.com/api',
+            'https://example.com',
+        ];
+        foreach ($urls as $url) {
+            $result = (array)json_decode($tsrequest->test_connection($url, 'key'));
+            $this->assertEquals(TURNITINSIM_HTTP_BAD_REQUEST, $result['connection_status'], $url);
+        }
+    }
+
+    /**
+     * Test API URL normalisation.
+     *
+     * @dataProvider normalise_api_url_provider
+     * @param mixed $url The URL to normalise.
+     * @param string|false $expected The expected result.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('normalise_api_url_provider')]
+    public function test_normalise_api_url($url, $expected) {
+        $this->resetAfterTest();
+
+        $this->assertSame($expected, plagiarism_turnitinsim_request::normalise_api_url($url));
+    }
+
+    /**
+     * Data provider for test_normalise_api_url.
+     *
+     * @return array
+     */
+    public static function normalise_api_url_provider(): array {
+        return [
+            'base url' => ['https://test.turnitin.com', 'https://test.turnitin.com'],
+            'trailing slash' => ['https://test.turnitin.com/', 'https://test.turnitin.com'],
+            'api suffix' => ['https://test.turnitin.com/api', 'https://test.turnitin.com'],
+            'api suffix trailing slash' => ['https://test.turnitin.com/api/', 'https://test.turnitin.com'],
+            'surrounding whitespace' => ['  https://test.turnitin.com  ', 'https://test.turnitin.com'],
+            'uppercase' => ['HTTPS://Test.Turnitin.COM', 'https://test.turnitin.com'],
+            'turnitinuk.com' => ['https://test.turnitinuk.com', 'https://test.turnitinuk.com'],
+            'turnitin.net' => ['https://test.turnitin.net', 'https://test.turnitin.net'],
+            'turnitin.dev' => ['https://test.turnitin.dev', 'https://test.turnitin.dev'],
+            'turnitin.org' => ['https://test.turnitin.org', 'https://test.turnitin.org'],
+            'tii-sandbox.com' => ['https://test.tii-sandbox.com', 'https://test.tii-sandbox.com'],
+            'nested subdomain' => ['https://a.b.turnitin.com', 'https://a.b.turnitin.com'],
+            'bare allowed domain' => ['https://turnitin.com', false],
+            'non-turnitin domain' => ['https://example.com', false],
+            'allowed domain as prefix' => ['https://acme.turnitin.com.evil.com', false],
+            'allowed domain as suffix without dot' => ['https://evil-turnitin.com', false],
+            'similar tld' => ['https://test.turnitin.co', false],
+            'empty' => ['', false],
+            'null' => [null, false],
+            'no scheme' => ['test.turnitin.com', false],
+            'http' => ['http://test.turnitin.com', false],
+            'ftp' => ['ftp://test.turnitin.com', false],
+            'credentials' => ['https://user:pass@test.turnitin.com', false],
+            'userinfo host spoof' => ['https://test.turnitin.com@evil.com', false],
+            'port' => ['https://test.turnitin.com:8443', false],
+            'query' => ['https://evil.com?a.turnitin.com', false],
+            'empty query' => ['https://test.turnitin.com?', false],
+            'fragment' => ['https://evil.com#.turnitin.com', false],
+            'other path' => ['https://evil.com/x.turnitin.com', false],
+            'api subpath' => ['https://test.turnitin.com/api/v1', false],
+            'api in middle' => ['https://test.turnitin.com/api/x/api', false],
+            'newline' => ["https://evil.com\nx.turnitin.com", false],
+            'internal space' => ['https://test turnitin.com', false],
+            'backslash' => ['https://evil.com\\@test.turnitin.com', false],
+            'ipv4' => ['https://169.254.169.254', false],
+            'ipv4 shorthand' => ['https://0x7f.1', false],
+            'ipv6' => ['https://[::1]', false],
+            'single label' => ['https://localhost', false],
+            'missing host' => ['https:///api', false],
+        ];
     }
 
     /**

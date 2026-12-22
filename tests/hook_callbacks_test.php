@@ -45,7 +45,7 @@ class hook_callbacks_test extends advanced_testcase {
             set_config('enableplagiarism', 1);
             plagiarism_plugin_turnitinsim::enable_plugin(1);
             set_config('turnitinmodenabledforum', 1, 'plagiarism_turnitinsim');
-            set_config('turnitinapiurl', 'https://example.com', 'plagiarism_turnitinsim');
+            set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
             set_config('turnitinapikey', 'test-key', 'plagiarism_turnitinsim');
 
             $PAGE = new moodle_page();
@@ -99,7 +99,7 @@ class hook_callbacks_test extends advanced_testcase {
                 set_config('enableplagiarism', $case === 'plagiarism disabled' ? 0 : 1);
                 plagiarism_plugin_turnitinsim::enable_plugin($case === 'plugin disabled' ? 0 : 1);
                 set_config('turnitinmodenabledforum', $case === 'forum type disabled' ? 0 : 1, 'plagiarism_turnitinsim');
-                set_config('turnitinapiurl', $case === 'API URL missing' ? '' : 'https://example.com', 'plagiarism_turnitinsim');
+                set_config('turnitinapiurl', $case === 'API URL missing' ? '' : 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
                 set_config('turnitinapikey', $case === 'API key missing' ? '' : 'test-key', 'plagiarism_turnitinsim');
                 $DB->set_field('plagiarism_turnitinsim_mod', 'turnitinenabled', $case === 'forum disabled' ? 0 : 1,
                     ['id' => $settingsid]);
