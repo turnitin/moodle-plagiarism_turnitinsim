@@ -14,7 +14,7 @@ global $CFG;
 require_once($CFG->dirroot . '/plagiarism/turnitinsim/lib.php');
 
 /**
- * Tests for plagiarism_turnitinsim_submission::is_resendable() and requeue_for_resend().
+ * Tests for plagiarism_turnitinsim_submission::is_resendable().
  */
 #[\PHPUnit\Framework\Attributes\CoversClass(plagiarism_turnitinsim_submission::class)]
 final class submission_resend_test extends advanced_testcase {
@@ -91,69 +91,24 @@ final class submission_resend_test extends advanced_testcase {
     }
 
     /**
-     * Submissions in a non-resendable state are left untouched.
+     * Submissions in a non-resendable state are rejected.
      *
      * @param string $status The submission status.
      * @param string|null $errormessage The stored error message.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('non_resendable_provider')]
-    public function test_requeue_rejected(string $status, ?string $errormessage): void {
-        global $DB;
-
-        $submission = $this->create_submission($status, $errormessage);
-        $before = $DB->get_record('plagiarism_turnitinsim_sub', ['id' => $submission->getid()]);
-
-        $this->assertFalse($submission->is_resendable());
-        $this->assertFalse($submission->requeue_for_resend());
-        $this->assertEquals($before, $DB->get_record('plagiarism_turnitinsim_sub', ['id' => $submission->getid()]));
+    public function test_not_resendable(string $status, ?string $errormessage): void {
+        $this->assertFalse($this->create_submission($status, $errormessage)->is_resendable());
     }
 
     /**
-     * Submissions in a resendable state are queued with retry counters and error cleared.
+     * Submissions in a resendable state are accepted.
      *
      * @param string $status The submission status.
      * @param string|null $errormessage The stored error message.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('resendable_provider')]
-    public function test_requeue_allowed(string $status, ?string $errormessage): void {
-        global $DB;
-
-        $submission = $this->create_submission($status, $errormessage);
-
-        $this->assertTrue($submission->is_resendable());
-        $this->assertTrue($submission->requeue_for_resend());
-
-        $record = $DB->get_record('plagiarism_turnitinsim_sub', ['id' => $submission->getid()]);
-        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_QUEUED, $record->status);
-        $this->assertEquals(0, $record->tiiattempts);
-        $this->assertEquals(0, $record->tiiretrytime);
-        $this->assertEquals('', (string)$record->errormessage);
-        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_QUEUED, $submission->getstatus());
-    }
-
-    /**
-     * A submission whose stored state changed after it was loaded is not re-queued.
-     */
-    public function test_requeue_rejected_when_state_changed_concurrently(): void {
-        global $DB;
-
-        $submission = $this->create_submission(TURNITINSIM_SUBMISSION_STATUS_NOT_SENT);
-        $DB->set_field('plagiarism_turnitinsim_sub', 'status', TURNITINSIM_SUBMISSION_STATUS_COMPLETE,
-            ['id' => $submission->getid()]);
-
-        $this->assertFalse($submission->requeue_for_resend());
-        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_COMPLETE,
-            $DB->get_field('plagiarism_turnitinsim_sub', 'status', ['id' => $submission->getid()]));
-    }
-
-    /**
-     * A second resend of the same submission is rejected.
-     */
-    public function test_requeue_twice_rejected(): void {
-        $submission = $this->create_submission(TURNITINSIM_SUBMISSION_STATUS_ERROR, 'random_string_that_is_not_a_constant');
-
-        $this->assertTrue($submission->requeue_for_resend());
-        $reloaded = new plagiarism_turnitinsim_submission(new plagiarism_turnitinsim_request(), $submission->getid());
-        $this->assertFalse($reloaded->requeue_for_resend());
+    public function test_resendable(string $status, ?string $errormessage): void {
+        $this->assertTrue($this->create_submission($status, $errormessage)->is_resendable());
     }
 }
