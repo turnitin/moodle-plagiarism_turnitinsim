@@ -1327,6 +1327,154 @@ class lib_test extends \advanced_testcase {
     }
 
     /**
+     * Create a user with a role that prohibits plagiarism/turnitinsim:enable in this course.
+     *
+     * @return stdClass The user.
+     */
+    protected function create_user_without_enable_capability() {
+        $user = $this->getDataGenerator()->create_user();
+        $roleid = $this->getDataGenerator()->create_role();
+        $context = context_course::instance($this->course->id);
+        assign_capability('plagiarism/turnitinsim:enable', CAP_PROHIBIT, $roleid, $context->id);
+        $this->getDataGenerator()->enrol_user($user->id, $this->course->id, $roleid);
+        accesslib_clear_all_caches_for_unit_testing();
+
+        return $user;
+    }
+
+    /**
+     * Build module form data as submitted from the activity settings form.
+     *
+     * @param int $cmid The course module id.
+     * @param int $turnitinenabled Whether Turnitin is enabled.
+     * @return stdClass The form data.
+     */
+    protected function build_module_form_data($cmid, $turnitinenabled) {
+        $data = new stdClass();
+        $data->add = 'assign';
+        $data->update = 0;
+        $data->modulename = 'assign';
+        $data->coursemodule = $cmid;
+        $data->submissiondrafts = 1;
+        $data->turnitinenabled = $turnitinenabled;
+        $data->reportgenoptions['reportgeneration'] = TURNITINSIM_REPORT_GEN_DUEDATE;
+        $data->queuedrafts = 1;
+        $data->indexoptions['addtoindex'] = 1;
+        $data->excludeoptions['excludebiblio'] = 1;
+        $data->excludeoptions['excludequotes'] = 1;
+        $data->accessoptions['accessstudents'] = 1;
+
+        return $data;
+    }
+
+    /**
+     * Test that edit_post_actions saves settings for a user with the enable capability.
+     */
+    public function test_coursemodule_edit_post_actions_saves_with_capability() {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('turnitinmodenabledassign', 1, 'plagiarism_turnitinsim');
+        $this->setAdminUser();
+
+        plagiarism_turnitinsim_coursemodule_edit_post_actions($this->build_module_form_data($this->cm->id, 1), $this->course);
+
+        $settings = $DB->get_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id));
+        $this->assertEquals(1, $settings->turnitinenabled);
+        $this->assertEquals(TURNITINSIM_REPORT_GEN_DUEDATE, $settings->reportgeneration);
+        $this->assertEquals(1, $settings->accessstudents);
+    }
+
+    /**
+     * Test that edit_post_actions ignores submitted values on update for a user without the enable capability.
+     */
+    public function test_coursemodule_edit_post_actions_ignores_update_without_capability() {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('turnitinmodenabledassign', 1, 'plagiarism_turnitinsim');
+        $DB->insert_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id, 'turnitinenabled' => 1));
+
+        $this->setUser($this->create_user_without_enable_capability());
+        plagiarism_turnitinsim_coursemodule_edit_post_actions($this->build_module_form_data($this->cm->id, 0), $this->course);
+
+        $settings = $DB->get_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id));
+        $this->assertEquals(1, $settings->turnitinenabled);
+        $this->assertEquals(0, $settings->accessstudents);
+        $this->assertEquals(0, $settings->addtoindex);
+    }
+
+    /**
+     * Test that edit_post_actions applies site defaults, not submitted values, to a new module
+     * for a user without the enable capability.
+     */
+    public function test_coursemodule_edit_post_actions_applies_defaults_without_capability() {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('turnitinmodenabledassign', 1, 'plagiarism_turnitinsim');
+        $DB->insert_record('plagiarism_turnitinsim_mod', array(
+            'cm' => 0,
+            'turnitinenabled' => 1,
+            'reportgeneration' => TURNITINSIM_REPORT_GEN_IMMEDIATE_AND_DUEDATE,
+            'queuedrafts' => 0,
+            'addtoindex' => 1,
+            'excludebiblio' => 0,
+            'excludequotes' => 1,
+            'accessstudents' => 0,
+        ));
+
+        $this->setUser($this->create_user_without_enable_capability());
+        plagiarism_turnitinsim_coursemodule_edit_post_actions($this->build_module_form_data($this->cm->id, 1), $this->course);
+
+        $settings = $DB->get_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id));
+        $this->assertEquals(1, $settings->turnitinenabled);
+        $this->assertEquals(TURNITINSIM_REPORT_GEN_IMMEDIATE_AND_DUEDATE, $settings->reportgeneration);
+        $this->assertEquals(0, $settings->queuedrafts);
+        $this->assertEquals(1, $settings->addtoindex);
+        $this->assertEquals(0, $settings->excludebiblio);
+        $this->assertEquals(1, $settings->excludequotes);
+        $this->assertEquals(0, $settings->accessstudents);
+    }
+
+    /**
+     * Test that edit_post_actions does not apply site defaults when a user without the enable capability
+     * updates an existing module that has no Turnitin settings.
+     */
+    public function test_coursemodule_edit_post_actions_does_not_apply_defaults_on_update_without_capability() {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('turnitinmodenabledassign', 1, 'plagiarism_turnitinsim');
+        $DB->insert_record('plagiarism_turnitinsim_mod', array('cm' => 0, 'turnitinenabled' => 1));
+
+        $data = $this->build_module_form_data($this->cm->id, 1);
+        $data->add = '0';
+        $data->update = $this->cm->id;
+
+        $this->setUser($this->create_user_without_enable_capability());
+        plagiarism_turnitinsim_coursemodule_edit_post_actions($data, $this->course);
+
+        $this->assertFalse($DB->get_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id)));
+    }
+
+    /**
+     * Test that edit_post_actions does not enable Turnitin on a new module for a user without the
+     * enable capability when there are no site defaults.
+     */
+    public function test_coursemodule_edit_post_actions_no_defaults_without_capability() {
+        global $DB;
+
+        $this->resetAfterTest();
+        set_config('turnitinmodenabledassign', 1, 'plagiarism_turnitinsim');
+
+        $this->setUser($this->create_user_without_enable_capability());
+        plagiarism_turnitinsim_coursemodule_edit_post_actions($this->build_module_form_data($this->cm->id, 1), $this->course);
+
+        $this->assertFalse($DB->get_record('plagiarism_turnitinsim_mod', array('cm' => $this->cm->id)));
+    }
+
+    /**
      * Test the enable_plugin and plugin_enabled methods.
      */
     public function test_enable_plugin() {
