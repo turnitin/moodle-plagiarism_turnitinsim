@@ -191,11 +191,9 @@ class submission_class_test extends advanced_testcase {
 
         // Create assign module.
         $record = new stdClass();
-        $record->course = $this->course;
+        $record->course = $this->course->id;
         $module = $this->getDataGenerator()->create_module('assign', $record);
-        // Get course module data.
-        $cm = get_coursemodule_from_instance('assign', $module->id);
-        $tssubmission->setcm($cm);
+        $tssubmission->setcm($module->cmid);
 
         // Build user entry and get Turnitin id.
         $userentry = $tssubmission->build_user_array_entry($this->student1);
@@ -1989,7 +1987,7 @@ class submission_class_test extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_SUBMISSION_INFO])
             ->getMock();
 
