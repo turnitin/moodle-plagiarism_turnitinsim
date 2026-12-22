@@ -30,7 +30,7 @@ require_once($CFG->dirroot . '/plagiarism/turnitinsim/classes/setup_form.class.p
 /**
  * Tests for settings form.
  */
-class setupform_class_testcase extends advanced_testcase {
+class setup_form_class_test extends advanced_testcase {
 
     /**
      * Plugin enabled.

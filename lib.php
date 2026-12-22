@@ -45,6 +45,35 @@ require_once( __DIR__ . '/classes/task.class.php' );
 class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
 
     /**
+     * Queue submission link handlers once per page.
+     */
+    public static function load_page_js(): void {
+        global $PAGE;
+
+        if ($PAGE->requires->should_create_one_time_item_now('plagiarism_turnitinsim_submission_js')) {
+            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
+            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/cv_launch', 'openCv');
+            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/resend_submission', 'resendSubmission');
+        }
+        self::load_eula_js();
+    }
+
+    /**
+     * Queue the EULA response handler once per page.
+     */
+    private static function load_eula_js(): void {
+        global $PAGE;
+
+        if (!$PAGE->requires->should_create_one_time_item_now('plagiarism_turnitinsim_eula_js')) {
+            return;
+        }
+        $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
+        $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
+        $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
+        $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
+    }
+
+    /**
      * Add settings form elements to either defaults form or assignment settings form
      *
      * @param object $mform - Moodle form
@@ -145,20 +174,9 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
      * @throws moodle_exception
      */
     public function get_links($linkarray) {
-        global $DB, $OUTPUT, $PAGE, $USER;
+        global $DB, $OUTPUT, $USER;
 
-        // Require the relevant JS modules.  Only include once.
-        static $jsloaded;
-        if (empty($jsloaded)) {
-            $jsloaded = true;
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/cv_launch', 'openCv');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/resend_submission', 'resendSubmission');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
-        }
+        self::load_page_js();
         $output = '';
 
         // Don't show links for certain file types as they won't have been submitted to Turnitin.
@@ -197,7 +215,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
 
         // Return empty output if the plugin is not being used.
         if (!$ispluginactive) {
-            return $output;
+            return '';
         }
 
         // Create module object.
@@ -222,7 +240,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
         $plagiarismfile = plagiarism_turnitinsim_submission::get_submission_details($linkarray);
         // If this is a preview quiz submission there will be no record in turnitinsim_sub, so don't display any links
         if (empty($plagiarismfile)) {
-            return;
+            return html_writer::tag('div', $output, array('class' => 'turnitinsim_links'));
         }
 
         // Display cv link and OR score or status.
@@ -230,7 +248,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             $submissionid = '';
             $eulaconfirm = '';
             $status = '';
-            $showresubmitlink = false;
             $submission = null;
 
             // The links for forum posts get shown to all users.
@@ -263,7 +280,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                     case TURNITINSIM_SUBMISSION_STATUS_NOT_SENT:
                         $status = html_writer::tag('span', get_string('submissiondisplaystatus:notsent',
                             'plagiarism_turnitinsim'));
-                        $showresubmitlink = true;
                         break;
 
                     case TURNITINSIM_SUBMISSION_STATUS_CREATED:
@@ -296,7 +312,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         $statusset = $eula->get_eula_status($cm->id, $submission->gettype(), $submission->getuserid());
                         $status = $statusset['eula-status'];
                         $eulaconfirm = $statusset['eula-confirm'];
-                        $showresubmitlink = false;
 
                         break;
 
@@ -305,13 +320,10 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         $errorstrsuffix = strtolower(str_replace("_", "", $submission->geterrormessage()));
 
                         // Check if a string exists for this error and display it, otherwise use a generic one.
-                        if (get_string_manager()->string_exists('submissiondisplayerror:' . $errorstrsuffix,
-                            'plagiarism_turnitinsim')) {
-                            $errorstring = 'submissiondisplayerror:' . $errorstrsuffix;
-                        } else {
-                            $errorstring = 'submissiondisplayerror:generic';
-                            $showresubmitlink = true;
-                        }
+                        $errorstring = $submission->is_resendable()
+                            ? 'submissiondisplayerror:generic'
+                            : plagiarism_turnitinsim_submission::get_error_string_identifier(
+                                (string)$submission->geterrormessage());
 
                         // Show a help icon with more information.
                         $erroricon = $OUTPUT->help_icon($errorstring, 'plagiarism_turnitinsim');
@@ -327,7 +339,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                         break;
 
                     default:
-                        // Unknown submission status. Should never happen but adding a resubmit link in case.
+                        // Unknown submission status. Should never happen.
                         $helpicon = $OUTPUT->help_icon('submissiondisplayerror:unknown', 'plagiarism_turnitinsim');
 
                         $status = html_writer::tag(
@@ -335,7 +347,6 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
                             get_string('submissiondisplaystatus:unknown', 'plagiarism_turnitinsim') . $helpicon,
                             array('class' => 'tii_status_text')
                         );
-                        $showresubmitlink = true;
                         break;
                 }
 
@@ -369,7 +380,8 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             $turnitinicon = $OUTPUT->pix_icon('turnitin-icon', '', 'plagiarism_turnitinsim', array('class' => 'tii_icon'));
 
             // Render a resubmit link for instructors if necessary.
-            $resubmitlink = ($instructor && $showresubmitlink) ? $this->render_resubmit_link($submission->getid()) : '';
+            $resubmitlink = ($instructor && $submission && $submission->is_resendable())
+                ? $this->render_resubmit_link($submission->getid()) : '';
 
             // Output rendered status, eula prompt, and resubmission link if applicable.
             $towrite = $eulaconfirm ?? '';
@@ -454,7 +466,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
      * @throws dml_exception
      */
     public function print_disclosure($cmid, $submissiontype = 'file') {
-        global $CFG, $PAGE, $USER;
+        global $CFG, $USER;
 
         // Avoid printing the EULA acceptance box more than once.
         // Allowed for unit testing otherwise only the first test that calls this would work.
@@ -502,10 +514,7 @@ class plagiarism_plugin_turnitinsim extends plagiarism_plugin {
             }
 
             // Require the JS module to handle the user's eula response.
-            $PAGE->requires->string_for_js('eulaaccepted', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('euladeclined', 'plagiarism_turnitinsim');
-            $PAGE->requires->string_for_js('submissiondisplaystatus:queued', 'plagiarism_turnitinsim');
-            $PAGE->requires->js_call_amd('plagiarism_turnitinsim/eula_response', 'eulaResponse');
+            self::load_eula_js();
 
             // Link to open the Turnitin EULA in a new tab.
             $eulaurl = get_config('plagiarism_turnitinsim', 'turnitin_eula_url');
@@ -990,9 +999,56 @@ function plagiarism_turnitinsim_coursemodule_edit_post_actions($data, $course) {
     }
 
     $form = new plagiarism_turnitinsim_settings();
+
+    // Frozen settings fields are still submitted, so the capability must be enforced server-side.
+    if (!has_capability('plagiarism/turnitinsim:enable', context_course::instance($course->id))) {
+        plagiarism_turnitinsim_apply_default_module_settings($form, $data);
+        return $data;
+    }
+
     $form->save_module_settings($data);
 
     return $data;
+}
+
+/**
+ * Apply the site default Turnitin settings to a module added via the edit form, ignoring any submitted values.
+ *
+ * Used when the user cannot configure the plugin, mirroring the frozen defaults they were shown.
+ * Updates and programmatic creation (no form 'add' field) leave settings unchanged.
+ *
+ * @param plagiarism_turnitinsim_settings $form The settings object.
+ * @param stdClass $data The module form data.
+ * @throws dml_exception
+ */
+function plagiarism_turnitinsim_apply_default_module_settings($form, $data) {
+    global $DB;
+
+    if (empty($data->add) || $DB->record_exists('plagiarism_turnitinsim_mod', array('cm' => $data->coursemodule))) {
+        return;
+    }
+
+    $defaults = $DB->get_record('plagiarism_turnitinsim_mod', array('cm' => 0));
+    if (empty($defaults)) {
+        return;
+    }
+
+    // Mirror what the frozen form would have submitted for this module type.
+    $settings = new stdClass();
+    $settings->coursemodule = $data->coursemodule;
+    $settings->turnitinenabled = $defaults->turnitinenabled;
+    if ($data->modulename == 'assign') {
+        $settings->reportgenoptions['reportgeneration'] = $defaults->reportgeneration;
+    }
+    if (property_exists($data, 'submissiondrafts')) {
+        $settings->queuedrafts = $defaults->queuedrafts;
+    }
+    $settings->indexoptions['addtoindex'] = $defaults->addtoindex;
+    $settings->excludeoptions['excludebiblio'] = $defaults->excludebiblio;
+    $settings->excludeoptions['excludequotes'] = $defaults->excludequotes;
+    $settings->accessoptions['accessstudents'] = $defaults->accessstudents;
+
+    $form->save_module_settings($settings);
 }
 
 /**

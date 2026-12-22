@@ -33,7 +33,7 @@ require_once($CFG->dirroot . '/plagiarism/turnitinsim/tests/utilities.php');
 /**
  * Tests for Turnitin Integrity submission class.
  */
-class callback_class_testcase extends advanced_testcase {
+class callback_class_test extends advanced_testcase {
 
     /**
      * Set config for use in the tests.
@@ -61,7 +61,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_WEBHOOK])
             ->getMock();
 
@@ -87,7 +87,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_WEBHOOK])
             ->getMock();
 
@@ -116,7 +116,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_WEBHOOK])
             ->getMock();
 
@@ -145,7 +145,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_WEBHOOK])
             ->getMock();
 
@@ -174,7 +174,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -212,7 +212,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -237,7 +237,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -266,7 +266,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -297,7 +297,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_GET_WEBHOOK])
             ->getMock();
 
@@ -323,7 +323,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -352,7 +352,7 @@ class callback_class_testcase extends advanced_testcase {
 
         // Mock API request class.
         $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
-            ->setMethods(['send_request'])
+            ->onlyMethods(['send_request'])
             ->setConstructorArgs([TURNITINSIM_ENDPOINT_WEBHOOKS])
             ->getMock();
 
@@ -397,5 +397,79 @@ class callback_class_testcase extends advanced_testcase {
 
         set_config('turnitin_webhook_secret', '', 'plagiarism_turnitinsim');
         $this->assertFalse($tscallback->expected_callback_signature($request));
+    }
+
+    /**
+     * Test that is_valid_signature() accepts only the exact expected signature.
+     */
+    public function test_is_valid_signature() {
+        $this->resetAfterTest();
+
+        set_config('turnitin_webhook_secret', base64_encode('secret'), 'plagiarism_turnitinsim');
+        $tscallback = new plagiarism_turnitinsim_callback(new plagiarism_turnitinsim_request());
+        $request = '{"id": "abc"}';
+        $valid = hash_hmac('sha256', $request, 'secret');
+
+        $this->assertTrue($tscallback->is_valid_signature($request, $valid));
+        $this->assertFalse($tscallback->is_valid_signature($request, strtoupper($valid)));
+        $this->assertFalse($tscallback->is_valid_signature($request . ' ', $valid));
+        $this->assertFalse($tscallback->is_valid_signature($request, ''));
+        $this->assertFalse($tscallback->is_valid_signature($request, null));
+        $this->assertFalse($tscallback->is_valid_signature($request, [$valid]));
+    }
+
+    /**
+     * Test that is_valid_signature() rejects everything when no webhook secret is set.
+     */
+    public function test_is_valid_signature_without_secret() {
+        $this->resetAfterTest();
+
+        $tscallback = new plagiarism_turnitinsim_callback(new plagiarism_turnitinsim_request());
+        $request = '{"id": "abc"}';
+
+        $this->assertFalse($tscallback->is_valid_signature($request, ''));
+        $this->assertFalse($tscallback->is_valid_signature($request, hash_hmac('sha256', $request, '')));
+    }
+
+    /**
+     * Test that invalid signature reports are throttled and never include request data.
+     */
+    public function test_report_invalid_signature_is_throttled() {
+        $this->resetAfterTest();
+
+        $loggingrequest = $this->getMockBuilder(plagiarism_turnitinsim_logging_request::class)
+            ->onlyMethods(['send_error_to_turnitin'])
+            ->getMock();
+        $loggingrequest->expects($this->once())
+            ->method('send_error_to_turnitin')
+            ->willReturnCallback(function(...$args) {
+                $this->assertEmpty(array_filter($args), 'Unauthenticated request data must not be sent.');
+            });
+
+        $tscallback = new plagiarism_turnitinsim_callback(new plagiarism_turnitinsim_request());
+
+        $this->assertTrue($tscallback->report_invalid_signature($loggingrequest));
+        $this->assertFalse($tscallback->report_invalid_signature($loggingrequest));
+        $this->assertFalse($tscallback->report_invalid_signature($loggingrequest));
+    }
+
+    /**
+     * Test that an invalid signature is reported again once the throttle interval has passed.
+     */
+    public function test_report_invalid_signature_after_interval() {
+        $this->resetAfterTest();
+
+        set_config('lastinvalidsignaturereport',
+            time() - plagiarism_turnitinsim_callback::INVALID_SIGNATURE_REPORT_INTERVAL - 1, 'plagiarism_turnitinsim');
+
+        $loggingrequest = $this->getMockBuilder(plagiarism_turnitinsim_logging_request::class)
+            ->onlyMethods(['send_error_to_turnitin'])
+            ->getMock();
+        $loggingrequest->expects($this->once())
+            ->method('send_error_to_turnitin');
+
+        $tscallback = new plagiarism_turnitinsim_callback(new plagiarism_turnitinsim_request());
+
+        $this->assertTrue($tscallback->report_invalid_signature($loggingrequest));
     }
 }
