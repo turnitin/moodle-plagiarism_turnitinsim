@@ -36,6 +36,11 @@ require_once($CFG->dirroot . '/plagiarism/turnitinsim/classes/logging_request_in
 class plagiarism_turnitinsim_callback {
 
     /**
+     * Minimum number of seconds between remote reports of invalid callback signatures.
+     */
+    const INVALID_SIGNATURE_REPORT_INTERVAL = 300;
+
+    /**
      * @var plagiarism_turnitinsim_request|null Request object.
      */
     public $tsrequest;
@@ -196,6 +201,56 @@ class plagiarism_turnitinsim_callback {
         $sig = hash_hmac('sha256', $requeststring, base64_decode($secret));
 
         return $sig;
+    }
+
+    /**
+     * Check a callback signature against the expected signature in constant time.
+     *
+     * @param string $requeststring The raw request body.
+     * @param mixed $signature The signature supplied in the request header.
+     * @return bool true if the signature is valid.
+     * @throws dml_exception
+     */
+    public function is_valid_signature($requeststring, $signature) {
+        if (!is_string($signature) || $signature === '') {
+            return false;
+        }
+
+        $expected = $this->expected_callback_signature($requeststring);
+        if (!is_string($expected)) {
+            return false;
+        }
+
+        return hash_equals($expected, $signature);
+    }
+
+    /**
+     * Report an invalid callback signature, at most once per INVALID_SIGNATURE_REPORT_INTERVAL.
+     *
+     * Request headers and body are never included because they are unauthenticated input.
+     *
+     * @param plagiarism_turnitinsim_logging_request|null $loggingrequest Logging request to send with.
+     * @return bool true if a report was made, false if it was throttled.
+     * @throws dml_exception
+     */
+    public function report_invalid_signature(?plagiarism_turnitinsim_logging_request $loggingrequest = null) {
+        $now = time();
+        $lastreport = (int)get_config('plagiarism_turnitinsim', 'lastinvalidsignaturereport');
+        if ($lastreport > $now - self::INVALID_SIGNATURE_REPORT_INTERVAL) {
+            return false;
+        }
+        set_config('lastinvalidsignaturereport', $now, 'plagiarism_turnitinsim');
+
+        $message = get_string('webhookincorrectsignature', 'plagiarism_turnitinsim');
+        if (get_config('plagiarism_turnitinsim', 'turnitinenablelogging')) {
+            $logger = new plagiarism_turnitinsim_logger();
+            $logger->error($message);
+        }
+
+        $loggingrequest = $loggingrequest ?? new plagiarism_turnitinsim_logging_request($message);
+        $loggingrequest->send_error_to_turnitin();
+
+        return true;
     }
 
     /**

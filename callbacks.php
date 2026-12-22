@@ -23,27 +23,35 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+// Webhook callbacks are unauthenticated machine requests; do not start or write a session.
+define('NO_MOODLE_COOKIES', true);
+
 // @codingStandardsIgnoreLine
 require_once(__DIR__."/../../config.php");
 require_once(__DIR__."/lib.php");
 require_once(__DIR__."/locallib.php");
 require_once(__DIR__."/classes/callback.class.php");
-require_once(__DIR__."/classes/logging_request.class.php");
-require_once(__DIR__."/classes/logging_request_event_info.class.php");
 
 $PAGE->set_context(context_system::instance());
 
-$logger = new plagiarism_turnitinsim_logger();
 $tscallback = new plagiarism_turnitinsim_callback();
 
 // Get headers and body from request.
 $reqheaders = array_change_key_case(plagiarism_turnitinsim_get_request_headers(), CASE_LOWER);
-
 $requeststring = file_get_contents('php://input');
-$params = (object)json_decode($requeststring, true);
 
-// Generate expected secret.
-$expectedsecret = $tscallback->expected_callback_signature($requeststring);
+// Verify that callback is genuine before any logging, parsing or outbound calls. Exit if not.
+$signature = $reqheaders['x-turnitin-signature'] ?? '';
+if (!$tscallback->is_valid_signature($requeststring, $signature)) {
+    $tscallback->report_invalid_signature();
+
+    http_response_code(401);
+    echo get_string('webhookincorrectsignature', 'plagiarism_turnitinsim');
+    exit;
+}
+
+$logger = new plagiarism_turnitinsim_logger();
+$params = (object)json_decode($requeststring, true);
 
 $pluginconfig = get_config('plagiarism_turnitinsim');
 
@@ -53,20 +61,6 @@ if ($pluginconfig->turnitinenablelogging) {
     $logger->info('WEBHOOK HEADERS: ', $reqheaders);
 
     $logger->info('WEBHOOK REQUEST: '.$requeststring);
-}
-
-// Verify that callback is genuine. Exit if not.
-if ($expectedsecret !== $reqheaders['x-turnitin-signature']) {
-    if ($pluginconfig->turnitinenablelogging) {
-        $logger->error(get_string('webhookincorrectsignature', 'plagiarism_turnitinsim'));
-    }
-
-    $eventinfo = new plagiarism_turnitinsim_logging_request_event_info("callback.php", $reqheaders, $requeststring);
-    $loggingrequest = new plagiarism_turnitinsim_logging_request('Webhook callback failed as signature is incorrect');
-    $loggingrequest->send_error_to_turnitin(null, $eventinfo);
-
-    echo get_string('webhookincorrectsignature', 'plagiarism_turnitinsim');
-    exit;
 }
 
 $eventtype = isset($reqheaders['x-turnitin-eventtype']) ? $reqheaders['x-turnitin-eventtype'] : '';
