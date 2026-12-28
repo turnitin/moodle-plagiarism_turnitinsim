@@ -43,7 +43,6 @@ class plagiarism_turnitinsim_request {
     const ALLOWED_API_DOMAINS = [
         'turnitin.com',
         'turnitinuk.com',
-        'turnitin.net',
         'turnitin.dev',
         'turnitin.org',
         'tii-sandbox.com',

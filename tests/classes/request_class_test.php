@@ -185,7 +185,6 @@ class request_class_test extends advanced_testcase {
             'surrounding whitespace' => ['  https://test.turnitin.com  ', 'https://test.turnitin.com'],
             'uppercase' => ['HTTPS://Test.Turnitin.COM', 'https://test.turnitin.com'],
             'turnitinuk.com' => ['https://test.turnitinuk.com', 'https://test.turnitinuk.com'],
-            'turnitin.net' => ['https://test.turnitin.net', 'https://test.turnitin.net'],
             'turnitin.dev' => ['https://test.turnitin.dev', 'https://test.turnitin.dev'],
             'turnitin.org' => ['https://test.turnitin.org', 'https://test.turnitin.org'],
             'tii-sandbox.com' => ['https://test.tii-sandbox.com', 'https://test.tii-sandbox.com'],
