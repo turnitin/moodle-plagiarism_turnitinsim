@@ -39,9 +39,9 @@ class submission_class_test extends advanced_testcase {
     const VALID_SUBMISSION_ID = '0ec9141f-3390-460e-8d2f-a4080080e749';
 
     /**
-     * An invalid submission ID.
+     * A well-formed submission ID that does not exist in Turnitin.
      */
-    const INVALID_SUBMISSION_ID = 'INVALID_ID';
+    const INVALID_SUBMISSION_ID = '00000000-0000-0000-0000-000000000000';
 
     /**
      * A sample error message.
@@ -2331,5 +2331,69 @@ class submission_class_test extends advanced_testcase {
         $this->assertEquals(TURNITINSIM_REPORT_GEN_MAX_ATTEMPTS, $record->tiiattempts);
         $this->assertEquals(0, $record->tiiretrytime);
         $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_TOO_LITTLE_TEXT, $record->errormessage);
+    }
+
+    /**
+     * Test that a Turnitin ID which is not a UUID cannot be injected into API endpoint paths.
+     */
+    public function test_setturnitinid_rejects_non_uuid() {
+        $this->resetAfterTest();
+
+        $tssubmission = new plagiarism_turnitinsim_submission(new plagiarism_turnitinsim_request());
+
+        $tssubmission->setturnitinid(self::VALID_SUBMISSION_ID);
+        $this->assertEquals(self::VALID_SUBMISSION_ID, $tssubmission->getturnitinid());
+
+        $tssubmission->setturnitinid('../../webhooks?x=');
+        $this->assertEquals(self::VALID_SUBMISSION_ID, $tssubmission->getturnitinid());
+
+        $tssubmission->setturnitinid(self::INVALID_SUBMISSION_ID . "\n");
+        $this->assertEquals(self::VALID_SUBMISSION_ID, $tssubmission->getturnitinid());
+    }
+
+    /**
+     * Test that a malicious ID already in the database is not used in an API path.
+     */
+    public function test_submission_info_rejects_stored_path_injection() {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $id = $DB->insert_record('plagiarism_turnitinsim_sub', (object) [
+            'cm' => 1,
+            'userid' => $this->student1->id,
+            'submitter' => $this->student1->id,
+            'turnitinid' => '../../webhooks?x=1',
+        ]);
+        $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
+            ->onlyMethods(['send_request'])
+            ->getMock();
+        $tsrequest->expects($this->once())
+            ->method('send_request')
+            ->with('/api/v1/submissions/', json_encode([]), 'GET')
+            ->willReturn('{}');
+
+        $submission = new plagiarism_turnitinsim_submission($tsrequest, $id);
+        $this->assertEmpty($submission->getturnitinid());
+        $submission->get_submission_info();
+    }
+
+    /**
+     * Test that special characters are encoded even if the public ID property is set directly.
+     */
+    public function test_submission_info_encodes_id_in_path() {
+        $this->resetAfterTest();
+
+        $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
+            ->onlyMethods(['send_request'])
+            ->getMock();
+        $tsrequest->expects($this->once())
+            ->method('send_request')
+            ->with('/api/v1/submissions/id%2Fwebhooks%3Fx%3D1%23fragment', json_encode([]), 'GET')
+            ->willReturn('{}');
+
+        $submission = new plagiarism_turnitinsim_submission($tsrequest);
+        $submission->turnitinid = 'id/webhooks?x=1#fragment';
+        $submission->get_submission_info();
     }
 }

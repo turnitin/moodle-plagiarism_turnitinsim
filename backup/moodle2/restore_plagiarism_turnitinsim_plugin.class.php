@@ -71,6 +71,11 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
         if ($this->task->is_samesite()) {
             $data = (object)$data;
 
+            if (!empty($data->turnitinid) &&
+                !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $data->turnitinid)) {
+                return;
+            }
+
             $params = array('turnitinid' => $data->turnitinid, 'cm' => $this->task->get_moduleid());
             $recordexists = (!empty($data->turnitinid)) ? $DB->record_exists('plagiarism_turnitinsim_sub', $params) : false;
 

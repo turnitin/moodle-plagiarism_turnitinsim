@@ -643,7 +643,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to add file to submission.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_UPLOAD_SUBMISSION;
-            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', rawurlencode((string) $this->getturnitinid()), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, $request, 'PUT', 'submission');
             $responsedata = json_decode($response);
 
@@ -819,7 +819,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to generate report.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_SIMILARITY_REPORT;
-            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', rawurlencode((string) $this->getturnitinid()), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode($request), 'PUT');
             $responsedata = json_decode($response);
 
@@ -860,7 +860,7 @@ class plagiarism_turnitinsim_submission {
         // Make request to get report score.
         try {
             $endpoint = TURNITINSIM_ENDPOINT_SIMILARITY_REPORT;
-            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', rawurlencode((string) $this->getturnitinid()), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode(array()), 'GET');
             $responsedata = json_decode($response);
 
@@ -1114,7 +1114,7 @@ class plagiarism_turnitinsim_submission {
 
         // Make request to get cloud viewer launch url.
         $endpoint = TURNITINSIM_ENDPOINT_CV_LAUNCH;
-        $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
+        $endpoint = str_replace('{{submission_id}}', rawurlencode((string) $this->getturnitinid()), $endpoint);
 
         // Build request.
         $lang = $this->tsrequest->get_language();
@@ -1190,7 +1190,7 @@ class plagiarism_turnitinsim_submission {
     public function get_submission_info() {
         try {
             $endpoint = TURNITINSIM_ENDPOINT_GET_SUBMISSION_INFO;
-            $endpoint = str_replace('{{submission_id}}', (string) $this->getturnitinid(), $endpoint);
+            $endpoint = str_replace('{{submission_id}}', rawurlencode((string) $this->getturnitinid()), $endpoint);
             $response = $this->tsrequest->send_request($endpoint, json_encode(array()), 'GET');
 
             return json_decode($response);
@@ -1322,6 +1322,10 @@ class plagiarism_turnitinsim_submission {
      * @param int $turnitinid
      */
     public function setturnitinid($turnitinid) {
+        if (!empty($turnitinid) &&
+            !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $turnitinid)) {
+            return;
+        }
         $this->turnitinid = $turnitinid;
     }
 
