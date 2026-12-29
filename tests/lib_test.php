@@ -43,7 +43,7 @@ class lib_test extends \advanced_testcase {
     /**
      * Sample API URL for unit testing.
      */
-    const TURNITINSIM_API_URL = 'http://test.turnitin.com';
+    const TURNITINSIM_API_URL = 'https://test.turnitin.com';
 
     /**
      * Sample API key for unit testing.
@@ -83,7 +83,7 @@ class lib_test extends \advanced_testcase {
         global $DB;
 
         // Set plugin as enabled in config for this module type.
-        set_config('turnitinapiurl', 'http://www.example.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', 1234, 'plagiarism_turnitinsim');
         set_config('turnitinenablelogging', 0, 'plagiarism_turnitinsim');
 
@@ -434,11 +434,26 @@ class lib_test extends \advanced_testcase {
         $this->resetAfterTest();
 
         // Set plugin as not enabled in config for this module type.
-        set_config('turnitinapiurl', 'test.com', 'plagiarism_turnitinsim');
+        set_config('turnitinapiurl', 'https://moodle-phpunit.turnitin.com', 'plagiarism_turnitinsim');
         set_config('turnitinapikey', '123456', 'plagiarism_turnitinsim');
 
         $plagiarismturnitinsim = new plagiarism_plugin_turnitinsim();
         $this->assertTrue($plagiarismturnitinsim->is_plugin_configured($this->cm));
+    }
+
+    /**
+     * Test that is_plugin_configured returns false if the stored API URL is not an allowed Turnitin URL.
+     */
+    public function test_is_plugin_configured_with_invalid_url_saved() {
+        $this->resetAfterTest();
+
+        set_config('turnitinapikey', '123456', 'plagiarism_turnitinsim');
+        $plagiarismturnitinsim = new plagiarism_plugin_turnitinsim();
+
+        foreach (['test.com', 'https://evil.com', 'http://test.turnitin.com', 'https://evil.com/x.turnitin.com'] as $url) {
+            set_config('turnitinapiurl', $url, 'plagiarism_turnitinsim');
+            $this->assertFalse($plagiarismturnitinsim->is_plugin_configured($this->cm), $url);
+        }
     }
 
     /**

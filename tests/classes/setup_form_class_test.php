@@ -45,7 +45,7 @@ class setup_form_class_test extends advanced_testcase {
     /**
      * Sample API URL used for testing.
      */
-    const TEST_API_URL = 'http://www.example.com';
+    const TEST_API_URL = 'https://moodle-phpunit.turnitin.com';
 
     /**
      * Sample API key used for testing.
@@ -122,6 +122,38 @@ class setup_form_class_test extends advanced_testcase {
         $this->assertEquals(self::TURNITINSIM_DISABLED, $settings->turnitinviewerviewfullsource);
         $this->assertEquals(self::TURNITINSIM_DISABLED, $settings->turnitinviewermatchsubinfo);
         $this->assertEquals(self::TURNITINSIM_DISABLED, $settings->turnitinviewersavechanges);
+    }
+
+    /**
+     * Test that form validation rejects API URLs outside the allowed Turnitin domains.
+     */
+    public function test_validation_api_url() {
+        $form = new plagiarism_turnitinsim_setup_form();
+
+        $errors = $form->validation(['turnitinapiurl' => 'https://evil.com/x.turnitin.com'], []);
+        $this->assertEquals(get_string('invalidurl', 'error'), $errors['turnitinapiurl']);
+
+        $errors = $form->validation(['turnitinapiurl' => 'https://test.turnitin.com/api'], []);
+        $this->assertArrayNotHasKey('turnitinapiurl', $errors);
+
+        $errors = $form->validation(['turnitinapiurl' => ''], []);
+        $this->assertArrayNotHasKey('turnitinapiurl', $errors);
+    }
+
+    /**
+     * Test that saving a URL outside the allowed domains stores an empty URL.
+     */
+    public function test_save_plugin_setup_invalid_url() {
+        $this->resetAfterTest();
+
+        $data = new stdClass();
+        $data->turnitinapiurl = 'https://evil.com/x.turnitin.com';
+        $data->turnitinapikey = self::TEST_API_KEY;
+
+        $form = new plagiarism_turnitinsim_setup_form();
+        $form->save($data);
+
+        $this->assertEquals('', get_config('plagiarism_turnitinsim', 'turnitinapiurl'));
     }
 
     /**
