@@ -76,14 +76,30 @@ class quiz_class_test extends advanced_testcase {
 
         $this->resetAfterTest();
 
-        // Create a question attempt.
+        // Create a question attempt that belongs to a quiz attempt.
         $qattempt = $this->create_question_attempt();
+        $this->create_quiz_attempt($qattempt->questionusageid);
 
         $tsquiz = new plagiarism_turnitinsim_quiz();
-        $result = $tsquiz->get_onlinetext($qattempt->id);
+        $result = $tsquiz->get_onlinetext($qattempt->id, self::MODULE_ID);
 
         $this->assertEquals($result, self::QUIZ_ANSWER_TEXT);
 
+    }
+
+    /**
+     * Test that get_onlinetext does not return an answer that belongs to a different quiz.
+     */
+    public function test_get_onlinetext_returns_null_for_answer_in_other_quiz() {
+        $this->resetAfterTest();
+
+        // The question attempt belongs to a quiz attempt on quiz MODULE_ID.
+        $qattempt = $this->create_question_attempt();
+        $this->create_quiz_attempt($qattempt->questionusageid);
+
+        $tsquiz = new plagiarism_turnitinsim_quiz();
+
+        $this->assertNull($tsquiz->get_onlinetext($qattempt->id, self::MODULE_ID + 1));
     }
 
     /**
@@ -93,7 +109,7 @@ class quiz_class_test extends advanced_testcase {
         $this->resetAfterTest();
 
         $tsassign = new plagiarism_turnitinsim_quiz();
-        $result = $tsassign->get_onlinetext(2);
+        $result = $tsassign->get_onlinetext(2, self::MODULE_ID);
 
         $this->assertNull($result);
     }

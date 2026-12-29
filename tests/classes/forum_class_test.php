@@ -115,9 +115,40 @@ class forum_class_test extends advanced_testcase {
         $post = $this->getDataGenerator()->get_plugin_generator('mod_forum')->create_post($record);
 
         $tsforum = new plagiarism_turnitinsim_forum();
-        $result = $tsforum->get_onlinetext($post->id);
+        $result = $tsforum->get_onlinetext($post->id, $forum->id);
 
         $this->assertEquals($result, self::TEST_FORUM_TEXT);
+    }
+
+    /**
+     * Test that get_onlinetext does not return a post that belongs to a different forum.
+     */
+    public function test_get_onlinetext_returns_null_for_post_in_other_forum() {
+        $this->resetAfterTest();
+
+        $forumgenerator = $this->getDataGenerator()->get_plugin_generator('mod_forum');
+
+        // The forum the submission row claims to belong to.
+        $ownforum = $this->getDataGenerator()->create_module('forum', array('course' => $this->course->id));
+
+        // A forum in another course holding the post.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $otherforum = $this->getDataGenerator()->create_module('forum', array('course' => $othercourse->id));
+
+        $record = new stdClass();
+        $record->course = $othercourse->id;
+        $record->userid = $this->student1->id;
+        $record->forum = $otherforum->id;
+        $discussion = $forumgenerator->create_discussion($record);
+
+        $record->discussion = $discussion->id;
+        $record->message = self::TEST_FORUM_TEXT;
+        $post = $forumgenerator->create_post($record);
+
+        $tsforum = new plagiarism_turnitinsim_forum();
+
+        $this->assertNull($tsforum->get_onlinetext($post->id, $ownforum->id));
+        $this->assertEquals(self::TEST_FORUM_TEXT, $tsforum->get_onlinetext($post->id, $otherforum->id));
     }
 
     /**
@@ -127,7 +158,7 @@ class forum_class_test extends advanced_testcase {
         $this->resetAfterTest();
 
         $tsassign = new plagiarism_turnitinsim_forum();
-        $result = $tsassign->get_onlinetext(1);
+        $result = $tsassign->get_onlinetext(1, 1);
 
         $this->assertNull($result);
     }

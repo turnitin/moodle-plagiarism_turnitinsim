@@ -34,13 +34,20 @@ class plagiarism_turnitinsim_forum {
      * Get the text from the database for the submission.
      *
      * @param String $itemid The itemid for this submission.
+     * @param int $instanceid The forum the post must belong to.
      * @return mixed The text of the submission.
      * @throws dml_exception
      */
-    public function get_onlinetext($itemid) {
+    public function get_onlinetext($itemid, $instanceid) {
         global $DB;
 
-        $forumpost = $DB->get_record('forum_posts', array('id' => $itemid), 'message');
+        $forumpost = $DB->get_record_sql('SELECT FP.message FROM {forum_posts} FP
+                                         JOIN {forum_discussions} FD
+                                         ON FD.id = FP.discussion
+                                         WHERE FP.id = ?
+                                         AND FD.forum = ?',
+                                         array($itemid, $instanceid)
+        );
 
         if (isset($forumpost->message)) {
             return $forumpost->message;

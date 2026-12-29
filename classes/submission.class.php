@@ -562,11 +562,12 @@ class plagiarism_turnitinsim_submission {
         global $DB, $CFG;
 
         // Create request body with file attached.
-        if ($this->type == "file") {
+        if ($this->type == TURNITINSIM_SUBMISSION_TYPE_FILE) {
             $filedetails = $this->get_file_details();
+            $context = context_module::instance($this->getcm(), IGNORE_MISSING);
 
-            // Check that the file exists and is not empty.
-            if (!$filedetails) {
+            // Check that the file exists, is not empty and belongs to this submission's module.
+            if (!$filedetails || !$context || $filedetails->get_contextid() != $context->id) {
                 $this->setstatus(TURNITINSIM_SUBMISSION_STATUS_EMPTY_DELETED);
                 $this->settiiattempts(TURNITINSIM_SUBMISSION_MAX_SEND_ATTEMPTS);
                 $this->update();
@@ -578,7 +579,7 @@ class plagiarism_turnitinsim_submission {
             $filename = str_replace('%20', ' ', rawurlencode($filedetails->get_filename()));
 
             $textcontent = $filedetails->get_content();
-        } else {
+        } else if ($this->type == TURNITINSIM_SUBMISSION_TYPE_CONTENT) {
             // Get cm and modtype.
             $cm = get_coursemodule_from_id('', $this->getcm());
 
@@ -588,7 +589,7 @@ class plagiarism_turnitinsim_submission {
             if ($cm->modname == "quiz") {
                 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 
-                $quizattempt = $DB->get_record('quiz_attempts', array('id' => $this->getitemid()));
+                $quizattempt = $DB->get_record('quiz_attempts', array('id' => $this->getitemid(), 'quiz' => $cm->instance));
                 if (!$quizattempt) {
                     // If the quiz attempt doesn't exist, we don't want to break the cron.
                     mtrace(get_string('taskoutputfailedupload', 'plagiarism_turnitinsim', $this->getturnitinid()));
@@ -616,7 +617,7 @@ class plagiarism_turnitinsim_submission {
                 $moduleobject = new $moduleclass;
                 // Add text content to request.
                 $filename = 'onlinetext_'.$this->id.'_'.$this->cm.'_'.$this->itemid.'.txt';
-                $textcontent = html_to_text($moduleobject->get_onlinetext($this->getitemid()));
+                $textcontent = html_to_text($moduleobject->get_onlinetext($this->getitemid(), $cm->instance));
             }
 
             // Check that the text exists and is not empty.
@@ -627,6 +628,13 @@ class plagiarism_turnitinsim_submission {
 
                 return;
             }
+        } else {
+            // Only file and text content submissions can be uploaded.
+            $this->setstatus(TURNITINSIM_SUBMISSION_STATUS_EMPTY_DELETED);
+            $this->settiiattempts(TURNITINSIM_SUBMISSION_MAX_SEND_ATTEMPTS);
+            $this->update();
+
+            return;
         }
 
         // Add content to request.

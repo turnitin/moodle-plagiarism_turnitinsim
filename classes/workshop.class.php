@@ -34,13 +34,14 @@ class plagiarism_turnitinsim_workshop {
      * Get the text from the database for the submission.
      *
      * @param String $itemid The itemid for this submission.
+     * @param int $instanceid The workshop the submission must belong to.
      * @return mixed The text of the submission.
      * @throws dml_exception
      */
-    public function get_onlinetext($itemid) {
+    public function get_onlinetext($itemid, $instanceid) {
         global $DB;
 
-        $submission = $DB->get_record('workshop_submissions', array('id' => $itemid), 'content');
+        $submission = $DB->get_record('workshop_submissions', array('id' => $itemid, 'workshopid' => $instanceid), 'content');
 
         if (isset($submission->content)) {
             return $submission->content;

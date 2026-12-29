@@ -620,7 +620,6 @@ class submission_class_test extends advanced_testcase {
 
         // Log student in.
         $this->setUser($this->student1);
-        $usercontext = context_user::instance($this->student1->id);
 
         // Create assign module.
         $record = new stdClass();
@@ -629,8 +628,9 @@ class submission_class_test extends advanced_testcase {
 
         // Get course module data.
         $cm = get_coursemodule_from_instance('assign', $module->id);
+        $modulecontext = context_module::instance($cm->id);
 
-        $file = create_test_file(0, $usercontext->id, 'user', 'draft');
+        $file = create_test_file(0, $modulecontext->id, 'assignsubmission_file', 'submission_files');
 
         // Set submission object params.
         $tssubmission->setcm($cm->id);
@@ -675,13 +675,16 @@ class submission_class_test extends advanced_testcase {
 
         // Log new user in.
         $this->setUser($this->student1);
-        $usercontext = context_user::instance($this->student1->id);
 
-        $file = create_test_file(0, $usercontext->id, 'user', 'draft');
+        // Create assign module and a file in its context.
+        $module = $this->getDataGenerator()->create_module('assign', array('course' => $this->course));
+        $cm = get_coursemodule_from_instance('assign', $module->id);
+        $modulecontext = context_module::instance($cm->id);
+        $file = create_test_file(0, $modulecontext->id, 'assignsubmission_file', 'submission_files');
 
         // Create submission object with status created and an invalid Turnitin Id to simulate a not found error.
         $tssubmission = new plagiarism_turnitinsim_submission($tsrequest);
-        $tssubmission->setcm(1);
+        $tssubmission->setcm($cm->id);
         $tssubmission->setuserid($this->student1->id);
         $tssubmission->setsubmitter($this->student1->id);
         $tssubmission->setidentifier($file->get_pathnamehash());
@@ -793,6 +796,167 @@ class submission_class_test extends advanced_testcase {
 
         // Test that the submission status is uploaded.
         $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_UPLOADED, $tssubmission->getstatus());
+    }
+
+    /**
+     * Get a request mock that fails the test if anything is sent to Turnitin.
+     *
+     * @return plagiarism_turnitinsim_request
+     */
+    private function get_request_that_must_not_send() {
+        $tsrequest = $this->getMockBuilder(plagiarism_turnitinsim_request::class)
+            ->onlyMethods(['send_request'])
+            ->getMock();
+        $tsrequest->expects($this->never())->method('send_request');
+
+        return $tsrequest;
+    }
+
+    /**
+     * Create a forum post in a forum on a course other than the test course.
+     *
+     * @return stdClass The post.
+     */
+    private function create_post_in_other_course() {
+        $othercourse = $this->getDataGenerator()->create_course();
+        $otherforum = $this->getDataGenerator()->create_module('forum', array('course' => $othercourse->id));
+        $forumgenerator = $this->getDataGenerator()->get_plugin_generator('mod_forum');
+
+        $record = new stdClass();
+        $record->course = $othercourse->id;
+        $record->userid = $this->student2->id;
+        $record->forum = $otherforum->id;
+        $discussion = $forumgenerator->create_discussion($record);
+
+        $record->discussion = $discussion->id;
+        $record->message = 'Private text from another course that must not be uploaded.';
+
+        return $forumgenerator->create_post($record);
+    }
+
+    /**
+     * Test that a submission with a type other than file or content is not uploaded.
+     */
+    public function test_upload_submission_to_turnitin_rejects_unknown_type() {
+        $this->resetAfterTest();
+
+        $forum = $this->getDataGenerator()->create_module('forum', array('course' => $this->course->id));
+        $cm = get_coursemodule_from_instance('forum', $forum->id);
+        $post = $this->create_post_in_other_course();
+
+        $tssubmission = new plagiarism_turnitinsim_submission($this->get_request_that_must_not_send());
+        $tssubmission->setcm($cm->id);
+        $tssubmission->setuserid($this->instructor->id);
+        $tssubmission->setsubmitter($this->instructor->id);
+        $tssubmission->setturnitinid(self::VALID_SUBMISSION_ID);
+        $tssubmission->setitemid($post->id);
+        $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_CREATED);
+        $tssubmission->settype('x');
+
+        $tssubmission->upload_submission_to_turnitin();
+
+        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_EMPTY_DELETED, $tssubmission->getstatus());
+        $this->assertEquals(TURNITINSIM_SUBMISSION_MAX_SEND_ATTEMPTS, $tssubmission->gettiiattempts());
+    }
+
+    /**
+     * Test that a text content submission pointing at another module's item is not uploaded.
+     */
+    public function test_upload_text_content_rejects_item_from_other_module() {
+        $this->resetAfterTest();
+
+        $forum = $this->getDataGenerator()->create_module('forum', array('course' => $this->course->id));
+        $cm = get_coursemodule_from_instance('forum', $forum->id);
+        $post = $this->create_post_in_other_course();
+
+        $tssubmission = new plagiarism_turnitinsim_submission($this->get_request_that_must_not_send());
+        $tssubmission->setcm($cm->id);
+        $tssubmission->setuserid($this->instructor->id);
+        $tssubmission->setsubmitter($this->instructor->id);
+        $tssubmission->setturnitinid(self::VALID_SUBMISSION_ID);
+        $tssubmission->setitemid($post->id);
+        $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_CREATED);
+        $tssubmission->settype(TURNITINSIM_SUBMISSION_TYPE_CONTENT);
+
+        $tssubmission->upload_submission_to_turnitin();
+
+        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_EMPTY_DELETED, $tssubmission->getstatus());
+        $this->assertEquals(TURNITINSIM_SUBMISSION_MAX_SEND_ATTEMPTS, $tssubmission->gettiiattempts());
+    }
+
+    /**
+     * Test that a file submission pointing at a file outside the module's context is not uploaded.
+     */
+    public function test_upload_file_rejects_file_from_other_context() {
+        $this->resetAfterTest();
+
+        $module = $this->getDataGenerator()->create_module('assign', array('course' => $this->course));
+        $cm = get_coursemodule_from_instance('assign', $module->id);
+
+        // The file belongs to an assignment in another course.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $othermodule = $this->getDataGenerator()->create_module('assign', array('course' => $othercourse));
+        $othercontext = context_module::instance($othermodule->cmid);
+        $file = create_test_file(1, $othercontext->id, 'assignsubmission_file', 'submission_files');
+
+        $tssubmission = new plagiarism_turnitinsim_submission($this->get_request_that_must_not_send());
+        $tssubmission->setcm($cm->id);
+        $tssubmission->setuserid($this->instructor->id);
+        $tssubmission->setsubmitter($this->instructor->id);
+        $tssubmission->setturnitinid(self::VALID_SUBMISSION_ID);
+        $tssubmission->setidentifier($file->get_pathnamehash());
+        $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_CREATED);
+        $tssubmission->settype(TURNITINSIM_SUBMISSION_TYPE_FILE);
+
+        $tssubmission->upload_submission_to_turnitin();
+
+        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_EMPTY_DELETED, $tssubmission->getstatus());
+        $this->assertEquals(TURNITINSIM_SUBMISSION_MAX_SEND_ATTEMPTS, $tssubmission->gettiiattempts());
+    }
+
+    /**
+     * Test that a quiz submission pointing at an attempt on another quiz is not uploaded.
+     */
+    public function test_upload_quiz_rejects_attempt_from_other_quiz() {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        $quiz = $this->getDataGenerator()->create_module('quiz', array('course' => $this->course->id));
+        $cm = get_coursemodule_from_instance('quiz', $quiz->id);
+
+        // The attempt belongs to a quiz in another course.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $otherquiz = $this->getDataGenerator()->create_module('quiz', array('course' => $othercourse->id));
+        $attempt = new stdClass();
+        $attempt->quiz = $otherquiz->id;
+        $attempt->userid = $this->student2->id;
+        $attempt->attempt = 1;
+        $attempt->uniqueid = 1;
+        $attempt->layout = '1,0';
+        $attempt->currentpage = 0;
+        $attempt->preview = 0;
+        $attempt->state = 'finished';
+        $attempt->timestart = time();
+        $attempt->timefinish = time();
+        $attempt->timemodified = time();
+        $attempt->timemodifiedoffline = time();
+        $attemptid = $DB->insert_record('quiz_attempts', $attempt);
+
+        $tssubmission = new plagiarism_turnitinsim_submission($this->get_request_that_must_not_send());
+        $tssubmission->setcm($cm->id);
+        $tssubmission->setuserid($this->instructor->id);
+        $tssubmission->setsubmitter($this->instructor->id);
+        $tssubmission->setturnitinid(self::VALID_SUBMISSION_ID);
+        $tssubmission->setitemid($attemptid);
+        $tssubmission->setstatus(TURNITINSIM_SUBMISSION_STATUS_CREATED);
+        $tssubmission->settype(TURNITINSIM_SUBMISSION_TYPE_CONTENT);
+
+        $tssubmission->upload_submission_to_turnitin();
+
+        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_ERROR, $tssubmission->getstatus());
+        $this->assertEquals(get_string('errorquizattemptnotfound', 'plagiarism_turnitinsim'),
+            $tssubmission->geterrormessage());
     }
 
     /**

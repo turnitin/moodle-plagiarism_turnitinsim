@@ -34,17 +34,26 @@ class plagiarism_turnitinsim_quiz {
      * Get the text from the database for the submission.
      *
      * @param String $itemid The itemid for this submission.
+     * @param int $instanceid The quiz the answer must belong to.
      * @return mixed The text of the submission.
      * @throws dml_exception
      */
-    public function get_onlinetext($itemid) {
+    public function get_onlinetext($itemid, $instanceid) {
         global $DB;
 
-        $moodletextsubmission = $DB->get_record('question_attempts', array('id' => $itemid), 'responsesummary');
+        $moodletextsubmission = $DB->get_record_sql('SELECT QA.responsesummary FROM {question_attempts} QA
+                                                    JOIN {quiz_attempts} Q
+                                                    ON Q.uniqueid = QA.questionusageid
+                                                    WHERE QA.id = ?
+                                                    AND Q.quiz = ?',
+                                                    array($itemid, $instanceid)
+        );
 
         if (isset($moodletextsubmission->responsesummary)) {
             return $moodletextsubmission->responsesummary;
         }
+
+        return null;
     }
 
     /**

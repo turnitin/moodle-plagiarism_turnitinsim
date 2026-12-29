@@ -25,10 +25,22 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+global $CFG;
+require_once($CFG->dirroot . '/plagiarism/turnitinsim/lib.php');
+
 /**
  * Used when restoring data created by the plugin.
  */
 class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
+
+    /**
+     * Submission columns that are taken from the backup as-is. Every other column is either rebuilt
+     * from the restore (cm, userid, submitter, itemid, identifier) or left at its default.
+     */
+    const RESTORED_SUBMISSION_FIELDS = array(
+        'turnitinid', 'status', 'submittedtime', 'togenerate', 'generationtime', 'overallscore',
+        'requestedtime', 'errormessage'
+    );
 
     /**
      * Return the paths of the module data along with the function used for restoring that data.
@@ -76,13 +88,23 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
                 return;
             }
 
-            $params = array('turnitinid' => $data->turnitinid, 'cm' => $this->task->get_moduleid());
-            $recordexists = (!empty($data->turnitinid)) ? $DB->record_exists('plagiarism_turnitinsim_sub', $params) : false;
+            $turnitinid = $data->turnitinid ?? null;
+            $params = array('turnitinid' => $turnitinid, 'cm' => $this->task->get_moduleid());
+            $recordexists = (!empty($turnitinid)) ? $DB->record_exists('plagiarism_turnitinsim_sub', $params) : false;
+
+            // Only restore submissions for users that are part of this restore.
+            $userid = $this->get_mappingid('user', $data->userid ?? 0);
+            if (empty($userid)) {
+                return;
+            }
 
             // At this point Moodle has not restored the necessary submission files so we can not relink them.
             // This means we will have to relink the submissions in the after_restore_module method below.
+            // The rows of every module in the restore are collected here, so record which module each row belongs to.
             if (!$recordexists) {
                 $data->cm = $this->task->get_moduleid();
+                $data->oldcm = $this->task->get_old_moduleid();
+                $data->userid = $userid;
 
                 $SESSION->tsrestore[] = $data;
             }
@@ -122,51 +144,106 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
         }
 
         foreach ($SESSION->tsrestore as $data) {
-            // Get new itemid for files.
-            if ($data->type == TURNITINSIM_SUBMISSION_TYPE_FILE) {
-                $filerecord = $DB->get_records_select(
-                    'files',
-                    'contenthash = ? AND pathnamehash != ? AND itemid != ?',
-                    array($data->contenthash, $data->identifier, $data->itemid),
-                    'id DESC',
-                    'itemid, pathnamehash',
-                    0,
-                    1
-                );
-
-                $file = current($filerecord);
-
-                $data->itemid = $file->itemid;
-                $data->identifier = $file->pathnamehash;
+            $record = $this->build_restored_submission($data);
+            if ($record) {
+                $DB->insert_record('plagiarism_turnitinsim_sub', $record);
             }
-
-            // Get new itemid for text content.
-            if ($data->type == TURNITINSIM_SUBMISSION_TYPE_CONTENT) {
-                $cm = get_coursemodule_from_id('', $data->cm);
-                // Create module object and get the online text.
-                $moduleclass = 'plagiarism_turnitinsim_'.$cm->modname;
-                $moduleobject = new $moduleclass;
-
-                $onlinetext = $moduleobject->get_onlinetext($data->itemid);
-
-                // If there's no text, skip it.
-                if (empty($onlinetext)) {
-                    continue;
-                }
-
-                $data->identifier = sha1($onlinetext);
-
-                // Get new item id.
-                $params = new stdClass();
-                $params->moduleid = $cm->instance;
-                $params->userid = $data->userid;
-                $params->onlinetext = $onlinetext;
-                $data->itemid = $moduleobject->get_itemid($params);
-            }
-
-            $DB->insert_record('plagiarism_turnitinsim_sub', $data);
         }
 
         unset($SESSION->tsrestore);
+    }
+
+    /**
+     * Build the submission record to insert for a restored backup row.
+     *
+     * The row is relinked to a file or text item inside the restored module. Rows of an unknown type, or
+     * whose file or text can not be found in the restored module, are not restored.
+     *
+     * @param object $data The backup row, with cm, oldcm and userid set by process_turnitinsim_subs.
+     * @return stdClass|null The record to insert, or null if the row should not be restored.
+     * @throws dml_exception
+     */
+    protected function build_restored_submission($data) {
+        global $DB;
+
+        $type = $data->type ?? null;
+        if ($type !== TURNITINSIM_SUBMISSION_TYPE_FILE && $type !== TURNITINSIM_SUBMISSION_TYPE_CONTENT) {
+            return null;
+        }
+
+        $cm = get_coursemodule_from_id('', $data->cm);
+        if (!$cm || empty($data->userid)) {
+            return null;
+        }
+
+        $record = new stdClass();
+        $record->cm = $cm->id;
+        $record->userid = $data->userid;
+        $record->submitter = $data->userid;
+        $record->type = $type;
+        foreach (self::RESTORED_SUBMISSION_FIELDS as $field) {
+            if (isset($data->$field)) {
+                $record->$field = $data->$field;
+            }
+        }
+
+        if ($type == TURNITINSIM_SUBMISSION_TYPE_FILE) {
+            // Get new itemid for files, from the files restored into this module.
+            if (empty($data->contenthash)) {
+                return null;
+            }
+
+            $filerecord = $DB->get_records_select(
+                'files',
+                'contextid = ? AND contenthash = ? AND filename <> ?',
+                array(context_module::instance($cm->id)->id, $data->contenthash, '.'),
+                'id DESC',
+                'id, itemid, pathnamehash',
+                0,
+                1
+            );
+
+            $file = current($filerecord);
+            if (!$file) {
+                return null;
+            }
+
+            $record->itemid = $file->itemid;
+            $record->identifier = $file->pathnamehash;
+        } else {
+            // Get the text from the module that was backed up. It must be the same kind of module.
+            $oldcm = !empty($data->oldcm) ? get_coursemodule_from_id('', $data->oldcm) : false;
+            if (!$oldcm || $oldcm->modname !== $cm->modname) {
+                return null;
+            }
+
+            $moduleclass = 'plagiarism_turnitinsim_'.$cm->modname;
+            if (!class_exists($moduleclass)) {
+                return null;
+            }
+            $moduleobject = new $moduleclass;
+
+            $onlinetext = $moduleobject->get_onlinetext($data->itemid ?? 0, $oldcm->instance);
+
+            // If there's no text, skip it.
+            if (empty($onlinetext)) {
+                return null;
+            }
+
+            // Get new item id, from the same user's text in the restored module.
+            $params = new stdClass();
+            $params->moduleid = $cm->instance;
+            $params->userid = $data->userid;
+            $params->onlinetext = $onlinetext;
+            $itemid = $moduleobject->get_itemid($params);
+            if (empty($itemid)) {
+                return null;
+            }
+
+            $record->itemid = $itemid;
+            $record->identifier = sha1($onlinetext);
+        }
+
+        return $record;
     }
 }

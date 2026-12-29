@@ -90,9 +90,34 @@ class workshop_class_test extends advanced_testcase {
         $submissionid = $workshopgenerator->create_submission($this->workshop->id, $this->student1->id);
 
         $tsworkshop = new plagiarism_turnitinsim_workshop();
-        $result = $tsworkshop->get_onlinetext($submissionid);
+        $result = $tsworkshop->get_onlinetext($submissionid, $workshop->id);
 
         $this->assertEquals($result, self::TEST_WORKSHOP_TEXT);
+    }
+
+    /**
+     * Test that get_onlinetext does not return a submission that belongs to a different workshop.
+     */
+    public function test_get_onlinetext_returns_null_for_submission_in_other_workshop() {
+        $this->resetAfterTest();
+
+        $this->setAdminUser();
+
+        // The workshop the submission row claims to belong to.
+        $owncourse = $this->getDataGenerator()->create_course();
+        $ownworkshop = $this->getDataGenerator()->create_module('workshop', array('course' => $owncourse));
+
+        // A workshop in another course holding the submission.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $otherworkshop = $this->getDataGenerator()->create_module('workshop', array('course' => $othercourse));
+
+        $workshopgenerator = $this->getDataGenerator()->get_plugin_generator('mod_workshop');
+        $submissionid = $workshopgenerator->create_submission($otherworkshop->id, $this->student1->id);
+
+        $tsworkshop = new plagiarism_turnitinsim_workshop();
+
+        $this->assertNull($tsworkshop->get_onlinetext($submissionid, $ownworkshop->id));
+        $this->assertEquals(self::TEST_WORKSHOP_TEXT, $tsworkshop->get_onlinetext($submissionid, $otherworkshop->id));
     }
 
     /**
@@ -102,7 +127,7 @@ class workshop_class_test extends advanced_testcase {
         $this->resetAfterTest();
 
         $tsassign = new plagiarism_turnitinsim_workshop();
-        $result = $tsassign->get_onlinetext(1);
+        $result = $tsassign->get_onlinetext(1, 1);
 
         $this->assertNull($result);
     }
