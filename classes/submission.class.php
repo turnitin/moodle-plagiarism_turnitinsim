@@ -766,7 +766,9 @@ class plagiarism_turnitinsim_submission {
             'module_name' => $cm->name,
             'course_fullname' => $course->fullname,
             'submission_date' => date('d-M-Y h:iA', $this->getsubmittedtime()),
-            'submission_id' => $this->getturnitinid()
+            'submission_id' => $this->getturnitinid(),
+            'cmid' => $cm->id,
+            'courseid' => $course->id,
         );
 
         // Student digital receipt.

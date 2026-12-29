@@ -40,14 +40,15 @@ class receipt_student {
      * @throws \coding_exception
      */
     public function build_message($input) {
-        $message = new \stdClass();
-        $message->firstname        = $input['firstname'];
-        $message->lastname         = $input['lastname'];
-        $message->submission_title = $input['submission_title'];
-        $message->module_name      = $input['module_name'];
-        $message->course_fullname  = $input['course_fullname'];
-        $message->submission_date  = $input['submission_date'];
-        $message->submission_id    = $input['submission_id'];
+        $message = receipt_formatter::escape_fields($input, [
+            'firstname',
+            'lastname',
+            'submission_title',
+            'module_name',
+            'course_fullname',
+            'submission_date',
+            'submission_id',
+        ]);
 
         return get_string('receiptstudent:message', 'plagiarism_turnitinsim', $message);
     }
@@ -68,7 +69,7 @@ class receipt_student {
         $eventdata->userfrom          = \core_user::get_noreply_user();
         $eventdata->userto            = $userid;
         $eventdata->subject           = get_string('receiptstudent:subject', 'plagiarism_turnitinsim');
-        $eventdata->fullmessage       = $message;
+        $eventdata->fullmessage       = html_to_text($message);
         $eventdata->fullmessageformat = FORMAT_HTML;
         $eventdata->fullmessagehtml   = $message;
         $eventdata->smallmessage      = '';
