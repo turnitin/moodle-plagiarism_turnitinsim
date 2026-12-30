@@ -38,8 +38,6 @@ class backup_plagiarism_turnitinsim_plugin extends backup_plagiarism_plugin {
      * @throws base_element_struct_exception
      */
     protected function define_module_plugin_structure() {
-        global $DB;
-
         $plugin = $this->get_plugin_element();
 
         $pluginelement = new backup_nested_element($this->get_recommended_name());
@@ -66,29 +64,25 @@ class backup_plagiarism_turnitinsim_plugin extends backup_plagiarism_plugin {
                 'turnitinsim_sub',
                 array('id'),
                 array(
-                    'userid', 'turnitinid', 'status', 'identifier', 'itemid', 'type', 'submittedtime',
-                    'togenerate', 'generationtime', 'overallscore', 'requestedtime', 'errormessage', 'contenthash'
+                    'userid', 'submitter', 'groupid', 'turnitinid', 'status', 'identifier', 'itemid', 'type',
+                    'submittedtime', 'togenerate', 'generationtime', 'overallscore', 'requestedtime', 'errormessage',
+                    'quizanswer', 'contenthash'
                 )
             );
             $pluginelement->add_child($submissions);
             $submissions->add_child($submission);
 
-            // Get submission details
-            $submissiondetails = $DB->get_records_sql(
-                'SELECT PTS.userid, PTS.turnitinid, PTS.status, PTS.identifier, PTS.itemid, PTS.type,
-                PTS.submittedtime, PTS.togenerate, PTS.generationtime, PTS.overallscore, PTS.requestedtime,
-                PTS.errormessage
-                FROM {plagiarism_turnitinsim_sub} PTS
-                WHERE PTS.cm = ? ',
+            // File submissions are identified by the file's pathnamehash, which changes on restore,
+            // so the file's contenthash is backed up to find the restored copy of the file.
+            $submission->set_source_sql(
+                'SELECT PTS.id, PTS.userid, PTS.submitter, PTS.groupid, PTS.turnitinid, PTS.status, PTS.identifier,
+                        PTS.itemid, PTS.type, PTS.submittedtime, PTS.togenerate, PTS.generationtime, PTS.overallscore,
+                        PTS.requestedtime, PTS.errormessage, PTS.quizanswer, F.contenthash
+                   FROM {plagiarism_turnitinsim_sub} PTS
+              LEFT JOIN {files} F ON F.pathnamehash = PTS.identifier
+                  WHERE PTS.cm = ?',
                 array(backup::VAR_PARENTID)
             );
-
-            // Use file API to get content hash
-            $fs = get_file_storage();
-            $file = $fs->get_file_by_hash($submissiondetails->identifier);
-            $submissiondetails['contenthash'] = $file->contenthash;
-
-            $submission->set_source_array($submissiondetails);
 
             // Backup users who have submitted to this module.
             $users = new backup_nested_element('turnitinsim_usrs');

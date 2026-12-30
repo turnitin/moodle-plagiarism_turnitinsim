@@ -25,6 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
+require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
 require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
 require_once($CFG->dirroot . '/plagiarism/turnitinsim/lib.php');
 require_once($CFG->dirroot . '/plagiarism/turnitinsim/backup/moodle2/restore_plagiarism_turnitinsim_plugin.class.php');
@@ -291,6 +292,79 @@ class restore_plugin_test extends advanced_testcase {
     }
 
     /**
+     * A row's Turnitin id is only restored if this site holds it for the same user in the backed-up module.
+     */
+    public function test_restore_requires_turnitinid_of_same_user_in_backed_up_module() {
+        global $DB;
+
+        $studentid = '11111111-2222-4333-8444-555555555555';
+        $teacherid = '66666666-7777-4888-9999-000000000000';
+        foreach (array($this->student->id => $studentid, $this->teacher->id => $teacherid) as $userid => $turnitinid) {
+            $DB->insert_record('plagiarism_turnitinsim_sub', array(
+                'cm' => $this->oldforum->cmid,
+                'userid' => $userid,
+                'turnitinid' => $turnitinid,
+                'type' => TURNITINSIM_SUBMISSION_TYPE_CONTENT,
+            ));
+        }
+
+        $row = array(
+            'userid' => $this->student->id,
+            'type' => TURNITINSIM_SUBMISSION_TYPE_CONTENT,
+            'itemid' => $this->oldpost->id,
+            'status' => TURNITINSIM_SUBMISSION_STATUS_COMPLETE,
+        );
+
+        // A made-up id, and another user's id, are not restored.
+        $this->restore_rows(array(
+            array_merge($row, array('turnitinid' => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')),
+            array_merge($row, array('turnitinid' => $teacherid)),
+        ));
+        $this->assertEmpty($this->get_restored_rows());
+
+        // The same user's id from the backed-up module is restored.
+        $this->restore_rows(array(array_merge($row, array('turnitinid' => $studentid))));
+        $rows = $this->get_restored_rows();
+        $this->assertCount(1, $rows);
+        $this->assertEquals($studentid, $rows[0]->turnitinid);
+    }
+
+    /**
+     * Turnitin user rows are restored against the mapped user, and never replace or reuse an existing link.
+     */
+    public function test_restore_users_maps_user_and_skips_existing_links() {
+        global $DB;
+
+        $other = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $DB->insert_record('plagiarism_turnitinsim_users', array('userid' => $this->teacher->id, 'turnitinid' => 'teacher-tii'));
+        $DB->insert_record('plagiarism_turnitinsim_users', array('userid' => $other->id, 'turnitinid' => 'other-tii'));
+
+        $backupstudentid = 900001;
+        $plugin = $this->get_restore_plugin(
+            array($backupstudentid => $this->student->id, $this->teacher->id => $this->teacher->id),
+            array(), $this->newforum->cmid, $this->oldforum->cmid
+        );
+
+        // Unmapped user, user that already has a link, and a Turnitin id that's already in use.
+        $plugin->process_turnitinsim_usrs(array('userid' => $other->id, 'turnitinid' => 'new-tii'));
+        $plugin->process_turnitinsim_usrs(array('userid' => $this->teacher->id, 'turnitinid' => 'new-tii'));
+        $plugin->process_turnitinsim_usrs(array('userid' => $backupstudentid, 'turnitinid' => 'other-tii'));
+        $this->assertFalse($DB->record_exists('plagiarism_turnitinsim_users', array('turnitinid' => 'new-tii')));
+        $this->assertFalse($DB->record_exists('plagiarism_turnitinsim_users', array('userid' => $this->student->id)));
+
+        $plugin->process_turnitinsim_usrs(array(
+            'userid' => $backupstudentid,
+            'turnitinid' => 'student-tii',
+            'lasteulaaccepted' => 'v1',
+        ));
+        $restored = $DB->get_record('plagiarism_turnitinsim_users', array('turnitinid' => 'student-tii'), '*', MUST_EXIST);
+        $this->assertEquals($this->student->id, $restored->userid);
+        $this->assertEmpty($restored->lasteulaaccepted);
+        $this->assertEquals('teacher-tii',
+            $DB->get_field('plagiarism_turnitinsim_users', 'turnitinid', array('userid' => $this->teacher->id)));
+    }
+
+    /**
      * A file row is rebound to a file in the restored module's context.
      */
     public function test_restore_file_rebinds_to_file_in_restored_context() {
@@ -491,6 +565,99 @@ class restore_plugin_test extends advanced_testcase {
         $this->assertEquals($newattempt->id, $restored[1]->itemid);
         $this->assertEquals('9002-1', $restored[1]->quizanswer);
         $this->assertEquals(sha1('9002-1'), $restored[1]->identifier);
+    }
+
+    /**
+     * A file submission row survives a real course backup and restore, rebound to the restored submission file.
+     */
+    public function test_backup_and_restore_course_restores_file_submission() {
+        global $CFG, $DB, $USER;
+
+        $this->setAdminUser();
+        $CFG->backup_file_logger_level = backup::LOG_NONE;
+
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $group = $this->getDataGenerator()->create_group(array('courseid' => $course->id));
+        $assign = $this->getDataGenerator()->create_module('assign', array(
+            'course' => $course->id,
+            'assignsubmission_file_enabled' => 1,
+            'assignsubmission_file_maxfiles' => 1,
+            'assignsubmission_file_maxsizebytes' => 1024 * 1024,
+        ));
+
+        // Create the submission before the plugin is enabled, so its observers don't act on it.
+        $this->getDataGenerator()->get_plugin_generator('mod_assign')->create_submission(array(
+            'userid' => $student->id,
+            'cmid' => $assign->cmid,
+            'file' => 'plagiarism/turnitinsim/tests/fixtures/create_submission_success.json',
+        ));
+        $oldsubmission = $DB->get_record('assign_submission', array('assignment' => $assign->id, 'userid' => $student->id));
+        $oldfiles = get_file_storage()->get_area_files(context_module::instance($assign->cmid)->id,
+            'assignsubmission_file', 'submission_files', $oldsubmission->id, 'id', false);
+        $this->assertCount(1, $oldfiles);
+        $oldfile = reset($oldfiles);
+
+        set_config('enableplagiarism', 1);
+        set_config('enabled', 1, 'plagiarism_turnitinsim');
+        $DB->insert_record('plagiarism_turnitinsim_mod', array('cm' => $assign->cmid, 'turnitinenabled' => 1));
+        $turnitinid = '11111111-2222-4333-8444-555555555555';
+        $DB->insert_record('plagiarism_turnitinsim_sub', array(
+            'cm' => $assign->cmid,
+            'userid' => $student->id,
+            'submitter' => $teacher->id,
+            'groupid' => $group->id,
+            'turnitinid' => $turnitinid,
+            'status' => TURNITINSIM_SUBMISSION_STATUS_COMPLETE,
+            'identifier' => $oldfile->get_pathnamehash(),
+            'itemid' => $oldsubmission->id,
+            'type' => TURNITINSIM_SUBMISSION_TYPE_FILE,
+            'overallscore' => 42,
+        ));
+
+        $bc = new backup_controller(backup::TYPE_1COURSE, $course->id, backup::FORMAT_MOODLE, backup::INTERACTIVE_NO,
+            backup::MODE_IMPORT, $USER->id);
+        $bc->get_plan()->get_setting('users')->set_status(backup_setting::NOT_LOCKED);
+        $bc->get_plan()->get_setting('users')->set_value(true);
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        $modulexml = simplexml_load_file(make_backup_temp_directory($backupid) .
+            '/activities/assign_' . $assign->cmid . '/module.xml');
+        $backedup = $modulexml->xpath('//turnitinsim_subs/turnitinsim_sub');
+        $this->assertCount(1, $backedup);
+        $this->assertEquals($teacher->id, (string)$backedup[0]->submitter);
+        $this->assertEquals($group->id, (string)$backedup[0]->groupid);
+        $this->assertEquals($oldfile->get_contenthash(), (string)$backedup[0]->contenthash);
+
+        $newcourseid = restore_dbops::create_new_course($course->fullname, $course->shortname . '_2', $course->category);
+        $rc = new restore_controller($backupid, $newcourseid, backup::INTERACTIVE_NO, backup::MODE_GENERAL, $USER->id,
+            backup::TARGET_NEW_COURSE);
+        $rc->get_plan()->get_setting('users')->set_status(backup_setting::NOT_LOCKED);
+        $rc->get_plan()->get_setting('users')->set_value(true);
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $newcms = get_fast_modinfo($newcourseid)->get_instances_of('assign');
+        $this->assertCount(1, $newcms);
+        $newcm = reset($newcms);
+        $newsubmission = $DB->get_record('assign_submission', array('assignment' => $newcm->instance, 'userid' => $student->id));
+        $newfiles = get_file_storage()->get_area_files(context_module::instance($newcm->id)->id,
+            'assignsubmission_file', 'submission_files', $newsubmission->id, 'id', false);
+        $this->assertCount(1, $newfiles);
+        $newfile = reset($newfiles);
+
+        $restored = $this->get_restored_rows($newcm->id);
+        $this->assertCount(1, $restored);
+        $this->assertEquals($student->id, $restored[0]->userid);
+        $this->assertEquals($newsubmission->id, $restored[0]->itemid);
+        $this->assertEquals($newfile->get_pathnamehash(), $restored[0]->identifier);
+        $this->assertEquals($turnitinid, $restored[0]->turnitinid);
+        $this->assertEquals(TURNITINSIM_SUBMISSION_STATUS_COMPLETE, $restored[0]->status);
+        $this->assertEquals(42, $restored[0]->overallscore);
     }
 
     /**

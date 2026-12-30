@@ -94,8 +94,9 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
 
     /**
      * Restore the links to Turnitin submissions.
-     * This will only be done if the module is from the same site from where it was backed up
-     * and if the Turnitin submission does not currently exist in the database.
+     * This will only be done if the module is from the same site from where it was backed up,
+     * if the Turnitin submission belongs to the same user in the backed-up module on this site,
+     * and if the Turnitin submission does not currently exist in the restored module.
      *
      * @param object $data The data we are restoring.
      * @throws dml_exception
@@ -108,6 +109,16 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
 
             if (!empty($data->turnitinid) &&
                 !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $data->turnitinid)) {
+                return;
+            }
+
+            // The backup file can be edited, so only trust a Turnitin id that this site already holds for the
+            // same user in the backed-up module. Otherwise the restored row could open another user's report.
+            if (!empty($data->turnitinid) && !$DB->record_exists('plagiarism_turnitinsim_sub', array(
+                    'turnitinid' => $data->turnitinid,
+                    'cm' => $this->task->get_old_moduleid(),
+                    'userid' => $data->userid ?? 0,
+                ))) {
                 return;
             }
 
@@ -136,8 +147,9 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
 
     /**
      * Restore the Turnitin users.
-     * This will only be done if the module is from the same site from where it was backed up
-     * and if the Turnitin user id does not currently exist in the database.
+     * This will only be done if the module is from the same site from where it was backed up,
+     * if the user is part of this restore and has no Turnitin user yet,
+     * and if the Turnitin user id is not already in use.
      *
      * @param object $data The data we are restoring.
      * @throws dml_exception
@@ -145,15 +157,26 @@ class restore_plagiarism_turnitinsim_plugin extends restore_plagiarism_plugin {
     public function process_turnitinsim_usrs($data) {
         global $DB;
 
-        if ($this->task->is_samesite()) {
-            $data = (object)$data;
-            $recordexists = (!empty($data->turnitinid)) ?
-                $DB->record_exists('plagiarism_turnitinsim_users', array('turnitinid' => $data->turnitinid)) : false;
-
-            if (!$recordexists) {
-                $DB->insert_record('plagiarism_turnitinsim_users', $data);
-            }
+        if (!$this->task->is_samesite()) {
+            return;
         }
+
+        $data = (object)$data;
+        if (empty($data->turnitinid)) {
+            return;
+        }
+
+        $userid = $this->get_mappingid('user', $data->userid ?? 0);
+        if (empty($userid)) {
+            return;
+        }
+
+        if ($DB->record_exists('plagiarism_turnitinsim_users', array('userid' => $userid)) ||
+                $DB->record_exists('plagiarism_turnitinsim_users', array('turnitinid' => $data->turnitinid))) {
+            return;
+        }
+
+        $DB->insert_record('plagiarism_turnitinsim_users', array('userid' => $userid, 'turnitinid' => $data->turnitinid));
     }
 
     /**
