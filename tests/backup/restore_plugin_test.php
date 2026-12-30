@@ -106,22 +106,26 @@ class restore_plugin_test extends advanced_testcase {
     }
 
     /**
-     * Build the restore plugin with a mocked same-site restore of the old forum into the new forum.
+     * Build the restore plugin with a mocked same-site restore of one module into another.
      *
      * @param array $usermap Map of backup userid to restored userid.
+     * @param array $itemmap Map of restore mapping name to a map of backup id to restored id.
+     * @param int $newcmid The restored course module id.
+     * @param int $oldcmid The backed-up course module id.
      * @return restore_plagiarism_turnitinsim_plugin
      */
-    private function get_restore_plugin(array $usermap) {
+    private function get_restore_plugin(array $usermap, array $itemmap, $newcmid, $oldcmid) {
         $task = $this->createMock(restore_activity_task::class);
         $task->method('is_samesite')->willReturn(true);
-        $task->method('get_moduleid')->willReturn($this->newforum->cmid);
-        $task->method('get_old_moduleid')->willReturn($this->oldforum->cmid);
+        $task->method('get_moduleid')->willReturn($newcmid);
+        $task->method('get_old_moduleid')->willReturn($oldcmid);
 
         $step = $this->createMock(restore_activity_structure_step::class);
         $step->method('get_task')->willReturn($task);
         $step->method('get_mappingid')->willReturnCallback(
-            function($itemname, $oldid, $ifnotfound = false) use ($usermap) {
-                return ($itemname === 'user' && isset($usermap[$oldid])) ? $usermap[$oldid] : $ifnotfound;
+            function($itemname, $oldid, $ifnotfound = false) use ($usermap, $itemmap) {
+                $map = ($itemname === 'user') ? $usermap : ($itemmap[$itemname] ?? array());
+                return isset($map[$oldid]) ? $map[$oldid] : $ifnotfound;
             }
         );
 
@@ -133,16 +137,24 @@ class restore_plugin_test extends advanced_testcase {
      *
      * @param array $rows The turnitinsim_sub rows as they appear in the backup.
      * @param array|null $usermap Map of backup userid to restored userid. Defaults to identity for the test users.
+     * @param array|null $itemmap Map of restore mapping name to a map of backup id to restored id.
+     *                            Defaults to the old forum post mapped to the new forum post.
+     * @param int|null $newcmid The restored course module id. Defaults to the new forum.
+     * @param int|null $oldcmid The backed-up course module id. Defaults to the old forum.
      */
-    private function restore_rows(array $rows, $usermap = null) {
+    private function restore_rows(array $rows, $usermap = null, $itemmap = null, $newcmid = null, $oldcmid = null) {
         if ($usermap === null) {
             $usermap = array(
                 $this->student->id => $this->student->id,
                 $this->teacher->id => $this->teacher->id,
             );
         }
+        if ($itemmap === null) {
+            $itemmap = array('forum_post' => array($this->oldpost->id => $this->newpost->id));
+        }
 
-        $plugin = $this->get_restore_plugin($usermap);
+        $plugin = $this->get_restore_plugin($usermap, $itemmap, $newcmid ?? $this->newforum->cmid,
+            $oldcmid ?? $this->oldforum->cmid);
         foreach ($rows as $row) {
             $plugin->process_turnitinsim_subs($row);
         }
@@ -150,14 +162,38 @@ class restore_plugin_test extends advanced_testcase {
     }
 
     /**
-     * Get the submission rows restored into the new forum.
+     * Get the submission rows restored into a module.
      *
+     * @param int|null $cmid The course module id. Defaults to the new forum.
      * @return array
      */
-    private function get_restored_rows() {
+    private function get_restored_rows($cmid = null) {
         global $DB;
 
-        return array_values($DB->get_records('plagiarism_turnitinsim_sub', array('cm' => $this->newforum->cmid)));
+        return array_values($DB->get_records('plagiarism_turnitinsim_sub', array('cm' => $cmid ?? $this->newforum->cmid),
+            'id ASC'));
+    }
+
+    /**
+     * Create a file with the given name and content.
+     *
+     * @param int $contextid The context id.
+     * @param string $component The component.
+     * @param string $filearea The file area.
+     * @param int $itemid The item id.
+     * @param string $filename The file name.
+     * @param string $content The file content.
+     * @return stored_file
+     */
+    private function create_file($contextid, $component, $filearea, $itemid, $filename, $content = 'Same content.') {
+        return get_file_storage()->create_file_from_string(array(
+            'contextid' => $contextid,
+            'component' => $component,
+            'filearea' => $filearea,
+            'itemid' => $itemid,
+            'filepath' => '/',
+            'filename' => $filename,
+        ), $content);
     }
 
     /**
@@ -297,5 +333,219 @@ class restore_plugin_test extends advanced_testcase {
         )));
 
         $this->assertEmpty($this->get_restored_rows());
+    }
+
+    /**
+     * Identical files submitted by different users are each rebound to the file of that user's restored item.
+     */
+    public function test_restore_file_rebinds_identical_files_to_each_users_item() {
+        $otherstudent = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $otheroldpost = $this->create_post($this->course, $this->oldforum, $otherstudent, 'Other post.');
+        $othernewpost = $this->create_post($this->course, $this->newforum, $otherstudent, 'Other post.');
+
+        $oldcontextid = context_module::instance($this->oldforum->cmid)->id;
+        $newcontextid = context_module::instance($this->newforum->cmid)->id;
+        $oldfile = $this->create_file($oldcontextid, 'mod_forum', 'attachment', $this->oldpost->id, 'essay.txt');
+        $otheroldfile = $this->create_file($oldcontextid, 'mod_forum', 'attachment', $otheroldpost->id, 'essay.txt');
+        $newfile = $this->create_file($newcontextid, 'mod_forum', 'attachment', $this->newpost->id, 'essay.txt');
+        $othernewfile = $this->create_file($newcontextid, 'mod_forum', 'attachment', $othernewpost->id, 'essay.txt');
+
+        $rows = array();
+        foreach (array(array($this->student, $this->oldpost, $oldfile), array($otherstudent, $otheroldpost, $otheroldfile))
+                 as list($user, $post, $file)) {
+            $rows[] = array(
+                'userid' => $user->id,
+                'type' => TURNITINSIM_SUBMISSION_TYPE_FILE,
+                'itemid' => $post->id,
+                'identifier' => $file->get_pathnamehash(),
+                'contenthash' => $file->get_contenthash(),
+                'status' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+            );
+        }
+        $this->restore_rows($rows, array($this->student->id => $this->student->id, $otherstudent->id => $otherstudent->id),
+            array('forum_post' => array($this->oldpost->id => $this->newpost->id, $otheroldpost->id => $othernewpost->id)));
+
+        $restored = $this->get_restored_rows();
+        $this->assertCount(2, $restored);
+        $this->assertEquals($this->student->id, $restored[0]->userid);
+        $this->assertEquals($this->newpost->id, $restored[0]->itemid);
+        $this->assertEquals($newfile->get_pathnamehash(), $restored[0]->identifier);
+        $this->assertEquals($otherstudent->id, $restored[1]->userid);
+        $this->assertEquals($othernewpost->id, $restored[1]->itemid);
+        $this->assertEquals($othernewfile->get_pathnamehash(), $restored[1]->identifier);
+    }
+
+    /**
+     * A file row is not rebound to a file with the same content outside the module's submission areas.
+     */
+    public function test_restore_file_skips_file_outside_submission_areas() {
+        $oldcontextid = context_module::instance($this->oldforum->cmid)->id;
+        $newcontextid = context_module::instance($this->newforum->cmid)->id;
+        $oldfile = $this->create_file($oldcontextid, 'mod_forum', 'attachment', $this->oldpost->id, 'essay.txt');
+        $this->create_file($newcontextid, 'mod_forum', 'intro', $this->newpost->id, 'essay.txt');
+
+        $this->restore_rows(array(array(
+            'userid' => $this->student->id,
+            'type' => TURNITINSIM_SUBMISSION_TYPE_FILE,
+            'itemid' => $this->oldpost->id,
+            'identifier' => $oldfile->get_pathnamehash(),
+            'contenthash' => $oldfile->get_contenthash(),
+            'status' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+        )));
+
+        $this->assertEmpty($this->get_restored_rows());
+    }
+
+    /**
+     * Identical files in one item are each rebound to the restored file with the original name.
+     */
+    public function test_restore_file_prefers_file_with_original_name() {
+        $oldcontextid = context_module::instance($this->oldforum->cmid)->id;
+        $newcontextid = context_module::instance($this->newforum->cmid)->id;
+        $oldfirst = $this->create_file($oldcontextid, 'mod_forum', 'attachment', $this->oldpost->id, 'first.txt');
+        $oldsecond = $this->create_file($oldcontextid, 'mod_forum', 'attachment', $this->oldpost->id, 'second.txt');
+        $newfirst = $this->create_file($newcontextid, 'mod_forum', 'attachment', $this->newpost->id, 'first.txt');
+        $newsecond = $this->create_file($newcontextid, 'mod_forum', 'attachment', $this->newpost->id, 'second.txt');
+
+        $rows = array();
+        foreach (array($oldsecond, $oldfirst) as $file) {
+            $rows[] = array(
+                'userid' => $this->student->id,
+                'type' => TURNITINSIM_SUBMISSION_TYPE_FILE,
+                'itemid' => $this->oldpost->id,
+                'identifier' => $file->get_pathnamehash(),
+                'contenthash' => $file->get_contenthash(),
+                'status' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+            );
+        }
+        $this->restore_rows($rows);
+
+        $restored = $this->get_restored_rows();
+        $this->assertCount(2, $restored);
+        $this->assertEquals($newsecond->get_pathnamehash(), $restored[0]->identifier);
+        $this->assertEquals($newfirst->get_pathnamehash(), $restored[1]->identifier);
+    }
+
+    /**
+     * A quiz file row is rebound to the restored attempt and to the file of one of that attempt's steps.
+     */
+    public function test_restore_quiz_file_rebinds_to_restored_attempt() {
+        $otherstudent = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $quiz = $this->getDataGenerator()->create_module('quiz', array('course' => $this->course->id));
+        $contextid = context_module::instance($quiz->cmid)->id;
+
+        $attempt = $this->create_quiz_attempt($quiz->id, $this->student->id, 9001);
+        $otherattempt = $this->create_quiz_attempt($quiz->id, $otherstudent->id, 9002);
+        $file = $this->create_file($contextid, 'question', 'response_attachments', $attempt->stepid, 'essay.txt');
+        $this->create_file($contextid, 'question', 'response_attachments', $otherattempt->stepid, 'essay.txt');
+
+        $oldattemptid = 555;
+        $this->restore_rows(array(array(
+            'userid' => $this->student->id,
+            'type' => TURNITINSIM_SUBMISSION_TYPE_FILE,
+            'itemid' => $oldattemptid,
+            'identifier' => 'deleted',
+            'contenthash' => $file->get_contenthash(),
+            'status' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+        )), null, array('quiz_attempt' => array($oldattemptid => $attempt->id)), $quiz->cmid, $quiz->cmid);
+
+        $restored = $this->get_restored_rows($quiz->cmid);
+        $this->assertCount(1, $restored);
+        $this->assertEquals($attempt->id, $restored[0]->itemid);
+        $this->assertEquals($file->get_pathnamehash(), $restored[0]->identifier);
+        $this->assertEquals('9001-1', $restored[0]->quizanswer);
+    }
+
+    /**
+     * Quiz text answers are rebound to the restored attempt and the same answer slot, matched by answer key
+     * or, for older rows, by answer text, where attempt, usage and question attempt ids all differ.
+     */
+    public function test_restore_quiz_answer_rebinds_to_restored_attempt_slot() {
+        $oldquiz = $this->getDataGenerator()->create_module('quiz', array('course' => $this->course->id));
+        $newquiz = $this->getDataGenerator()->create_module('quiz', array('course' => $this->course->id));
+        $answers = array(1 => 'First answer.', 2 => 'Second answer.');
+        $oldattempt = $this->create_quiz_attempt($oldquiz->id, $this->student->id, 9001, $answers);
+        $newattempt = $this->create_quiz_attempt($newquiz->id, $this->student->id, 9002, $answers);
+
+        $this->assertNotEquals($oldattempt->id, $oldattempt->uniqueid);
+        $this->assertNotContains($oldattempt->id, $oldattempt->questionattemptids);
+        $this->assertNotEquals($newattempt->id, $newattempt->uniqueid);
+        $this->assertNotContains($newattempt->id, $newattempt->questionattemptids);
+
+        $row = array(
+            'userid' => $this->student->id,
+            'type' => TURNITINSIM_SUBMISSION_TYPE_CONTENT,
+            'itemid' => $oldattempt->id,
+            'status' => TURNITINSIM_SUBMISSION_STATUS_QUEUED,
+        );
+        $this->restore_rows(array(
+            array_merge($row, array('identifier' => sha1('9001-2'))),
+            array_merge($row, array('identifier' => sha1('First answer.'))),
+        ), null, array('quiz_attempt' => array($oldattempt->id => $newattempt->id)), $newquiz->cmid, $oldquiz->cmid);
+
+        $restored = $this->get_restored_rows($newquiz->cmid);
+        $this->assertCount(2, $restored);
+        $this->assertEquals($newattempt->id, $restored[0]->itemid);
+        $this->assertEquals('9002-2', $restored[0]->quizanswer);
+        $this->assertEquals(sha1('9002-2'), $restored[0]->identifier);
+        $this->assertEquals($newattempt->id, $restored[1]->itemid);
+        $this->assertEquals('9002-1', $restored[1]->quizanswer);
+        $this->assertEquals(sha1('9002-1'), $restored[1]->identifier);
+    }
+
+    /**
+     * Create a quiz attempt with one question attempt, and one step, per answer.
+     *
+     * @param int $quizid The quiz id.
+     * @param int $userid The user id.
+     * @param int $usageid The question usage id.
+     * @param array $answers Map of slot to response summary.
+     * @return stdClass The quiz attempt, with the first step id in stepid and question attempt ids by slot in
+     *                  questionattemptids.
+     */
+    private function create_quiz_attempt($quizid, $userid, $usageid, array $answers = array(1 => null)) {
+        global $DB;
+
+        $stepid = null;
+        $questionattemptids = array();
+        foreach ($answers as $slot => $responsesummary) {
+            $questionattemptids[$slot] = $DB->insert_record('question_attempts', (object)array(
+                'questionusageid' => $usageid,
+                'slot' => $slot,
+                'questionid' => 1,
+                'maxmark' => 1,
+                'minfraction' => 0,
+                'timemodified' => time(),
+                'responsesummary' => $responsesummary,
+            ));
+            $step = $DB->insert_record('question_attempt_steps', (object)array(
+                'questionattemptid' => $questionattemptids[$slot],
+                'sequencenumber' => 1,
+                'state' => 'complete',
+                'timecreated' => time(),
+                'userid' => $userid,
+            ));
+            $stepid = $stepid ?? $step;
+        }
+
+        $attempt = (object)array(
+            'quiz' => $quizid,
+            'userid' => $userid,
+            'attempt' => 1,
+            'uniqueid' => $usageid,
+            'layout' => '1,0',
+            'currentpage' => 0,
+            'preview' => 0,
+            'state' => 'finished',
+            'timestart' => time(),
+            'timefinish' => time(),
+            'timemodified' => time(),
+            'timemodifiedoffline' => time(),
+        );
+        $attempt->id = $DB->insert_record('quiz_attempts', $attempt);
+        $attempt->stepid = $stepid;
+        $attempt->questionattemptids = $questionattemptids;
+
+        return $attempt;
     }
 }
