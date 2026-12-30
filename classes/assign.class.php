@@ -34,14 +34,15 @@ class plagiarism_turnitinsim_assign {
      * Get the text from the database for the submission.
      *
      * @param String $itemid The itemid for this submission.
+     * @param int $instanceid The assignment the submission must belong to.
      * @return mixed The text of the submission.
      * @throws dml_exception
      */
-    public function get_onlinetext($itemid) {
+    public function get_onlinetext($itemid, $instanceid) {
         global $DB;
 
         $moodletextsubmission = $DB->get_record('assignsubmission_onlinetext',
-            array('submission' => $itemid), 'onlinetext');
+            array('submission' => $itemid, 'assignment' => $instanceid), 'onlinetext');
 
         if (isset($moodletextsubmission->onlinetext)) {
             return $moodletextsubmission->onlinetext;

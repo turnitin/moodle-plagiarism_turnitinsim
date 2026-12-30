@@ -127,9 +127,39 @@ class assign_class_test extends advanced_testcase {
         $plugin->save($submission, $data);
 
         $tsassign = new plagiarism_turnitinsim_assign();
-        $result = $tsassign->get_onlinetext($submission->id);
+        $result = $tsassign->get_onlinetext($submission->id, $module->id);
 
         $this->assertEquals($result, self::TEST_ASSIGN_TEXT);
+    }
+
+    /**
+     * Test that get_onlinetext does not return text that belongs to a different assignment.
+     */
+    public function test_get_onlinetext_returns_null_for_submission_in_other_assign() {
+        $this->resetAfterTest();
+
+        // The assignment the submission row claims to belong to.
+        $ownmodule = $this->getDataGenerator()->create_module('assign', array('course' => $this->course));
+
+        // An assignment in another course holding the text.
+        $othercourse = $this->getDataGenerator()->create_course();
+        $othermodule = $this->getDataGenerator()->create_module('assign', array('course' => $othercourse));
+        $othercm = get_coursemodule_from_instance('assign', $othermodule->id);
+        $assign = new assign(context_module::instance($othercm->id), $othercm, $othercourse);
+
+        $this->setUser($this->student1);
+        $submission = $assign->get_user_submission($this->student1->id, true);
+        $data = new stdClass();
+        $data->onlinetext_editor = array(
+            'text' => self::TEST_ASSIGN_TEXT,
+            'format' => FORMAT_HTML
+        );
+        $assign->get_submission_plugin_by_type('onlinetext')->save($submission, $data);
+
+        $tsassign = new plagiarism_turnitinsim_assign();
+
+        $this->assertNull($tsassign->get_onlinetext($submission->id, $ownmodule->id));
+        $this->assertEquals(self::TEST_ASSIGN_TEXT, $tsassign->get_onlinetext($submission->id, $othermodule->id));
     }
 
     /**
@@ -139,7 +169,7 @@ class assign_class_test extends advanced_testcase {
         $this->resetAfterTest();
 
         $tsassign = new plagiarism_turnitinsim_assign();
-        $result = $tsassign->get_onlinetext(1);
+        $result = $tsassign->get_onlinetext(1, 1);
 
         $this->assertNull($result);
     }
