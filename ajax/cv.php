@@ -23,23 +23,40 @@
  * @license   http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+define('AJAX_SCRIPT', true);
+
 require_once(__DIR__."/../../../config.php");
 require_once(__DIR__."/../lib.php");
 
 require_login();
 
-// Get any params passed in.
 $action = required_param('action', PARAM_ALPHAEXT);
-$submissionid = optional_param('submissionid', 0, PARAM_INT);
+$submissionid = required_param('submissionid', PARAM_INT);
 
-if (!confirm_sesskey()) {
-    throw new moodle_exception('invalidsesskey', 'error');
-}
+require_sesskey();
+
+@header('Content-Type: application/json; charset=utf-8');
 
 switch ($action) {
     case "request_cv_launch":
-        $tssubmission = new plagiarism_turnitinsim_submission( new plagiarism_turnitinsim_request(), $submissionid);
-        echo $tssubmission->request_cv_launch_url();
+        $tssubmission = plagiarism_turnitinsim_submission::require_access(
+            $submissionid,
+            plagiarism_turnitinsim_submission::ACCESS_VIEW
+        );
 
+        if ($tssubmission->getstatus() !== TURNITINSIM_SUBMISSION_STATUS_COMPLETE
+                || empty($tssubmission->getturnitinid())) {
+            throw new moodle_exception('submissiondisplaystatus:pending', 'plagiarism_turnitinsim');
+        }
+
+        $response = $tssubmission->request_cv_launch_url();
+        if (empty($response)) {
+            throw new moodle_exception('taskoutputfailedcvlaunchurl', 'plagiarism_turnitinsim', '',
+                $tssubmission->getturnitinid());
+        }
+        echo $response;
         break;
+
+    default:
+        throw new moodle_exception('invalidparameter', 'debug');
 }

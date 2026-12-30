@@ -46,9 +46,14 @@ define(['jquery', 'core/str'], function($, str) {
                 $.ajax({
                     type: "POST",
                     url: M.cfg.wwwroot + "/plagiarism/turnitinsim/ajax/resend_submission.php",
-                    dataType: "text",
+                    dataType: "json",
                     data: {action: "resubmit_event", submissionid: submissionid, sesskey: M.cfg.sesskey},
-                    success: function() {
+                    success: function(data) {
+                        // Moodle AJAX scripts report exceptions as JSON with a 200 status.
+                        if (!data || !data.success) {
+                            this.error();
+                            return;
+                        }
                         that.siblings('.turnitinsim_status').removeClass('hidden');
 
                         str.get_string('submissiondisplaystatus:queued', 'plagiarism_turnitinsim').done(function(text) {

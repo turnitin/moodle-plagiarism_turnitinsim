@@ -66,7 +66,7 @@ class plagiarism_turnitinsim_logging_request {
      *
      * @param plagiarism_turnitinsim_logging_request_info|null $loggingrequestinfo The logging_request_info object.
      * @param plagiarism_turnitinsim_logging_request_event_info|null $loggingrequesteventinfo The logging_request_event_info object.
-     * @param bool $sendsecrets The boolean value, if true send secrets as part of logs.
+     * @param bool $sendsecrets Deprecated and ignored. Secrets are never included in remote logs.
      */
     public function send_error_to_turnitin(?plagiarism_turnitinsim_logging_request_info $loggingrequestinfo = null,
                                            ?plagiarism_turnitinsim_logging_request_event_info $loggingrequesteventinfo = null,
@@ -77,10 +77,6 @@ class plagiarism_turnitinsim_logging_request {
         }
 
         $this->set_basic_details();
-
-        if ($sendsecrets) {
-            $this->set_secrets();
-        }
 
         if ($loggingrequestinfo) {
             $this->set_request_info($loggingrequestinfo);
@@ -112,14 +108,6 @@ class plagiarism_turnitinsim_logging_request {
         $this->loggingrequest["date"] = date("Y-m-d H:i:s");
         $this->loggingrequest["tenant"] = $this->tsrequest->get_apiurl();
         $this->loggingrequest["submission_id"] = $this->submissionid;
-    }
-
-    /**
-     * Set secrets.
-     */
-    private function set_secrets() {
-        $this->loggingrequest["api_key"] = $this->tsrequest->get_apikey();
-        $this->loggingrequest["webhook_secret"] = get_config('plagiarism_turnitinsim', 'turnitin_webhook_secret');
     }
 
     /**

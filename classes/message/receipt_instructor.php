@@ -40,12 +40,13 @@ class receipt_instructor {
      * @throws \coding_exception
      */
     public function build_message($input) {
-        $message = new \stdClass();
-        $message->submission_title = $input['submission_title'];
-        $message->module_name = $input['module_name'];
-        $message->course_fullname = $input['course_fullname'];
-        $message->submission_date = $input['submission_date'];
-        $message->submission_id = $input['submission_id'];
+        $message = receipt_formatter::escape_fields($input, [
+            'submission_title',
+            'module_name',
+            'course_fullname',
+            'submission_date',
+            'submission_id',
+        ]);
 
         return get_string('receiptsinstructor:message', 'plagiarism_turnitinsim', $message);
     }
@@ -65,8 +66,8 @@ class receipt_instructor {
         $eventdata->name              = 'digital_receipt_instructor'; // This is the message name from messages.php.
         $eventdata->userfrom          = \core_user::get_noreply_user();
         $eventdata->subject           = get_string('receiptsinstructor:subject', 'plagiarism_turnitinsim');
-        $eventdata->fullmessage       = $message;
-        $eventdata->fullmessageformat = FORMAT_HTML;
+        $eventdata->fullmessage       = html_to_text($message);
+        $eventdata->fullmessageformat = FORMAT_PLAIN;
         $eventdata->fullmessagehtml   = $message;
         $eventdata->smallmessage      = '';
         $eventdata->notification      = 1; // This is only set to 0 for personal messages between users.

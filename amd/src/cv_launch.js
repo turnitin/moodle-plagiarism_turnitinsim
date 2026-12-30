@@ -26,7 +26,7 @@
  * @module plagiarism_turnitinsim/cv_launch
  */
 
-define(['jquery'], function($) {
+define(['jquery', 'core/str', 'core/notification'], function($, str, notification) {
     return {
         openCv: function() {
             $(document).on('click', '.turnitinsim_or_score', function() {
@@ -70,9 +70,20 @@ define(['jquery'], function($) {
                         sesskey: M.cfg.sesskey
                     },
                     success: function(data) {
+                        // Moodle AJAX scripts report exceptions as JSON with a 200 status.
+                        if (!data || !data.viewer_url) {
+                            this.error();
+                            return;
+                        }
                         // Redirect opened window to returned URL.
                         cvWindow.location = data.viewer_url;
                         this.checkDVClosed(cvWindow);
+                    },
+                    error: function() {
+                        cvWindow.close();
+                        str.get_string('cvlaunchfailed', 'plagiarism_turnitinsim').done(function(text) {
+                            window.alert(text);
+                        }).fail(notification.exception);
                     },
                     checkDVClosed: function(cvWindow) {
                         var that = this;
