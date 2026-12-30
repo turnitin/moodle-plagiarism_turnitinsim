@@ -67,7 +67,7 @@ class receipt_instructor {
         $eventdata->userfrom          = \core_user::get_noreply_user();
         $eventdata->subject           = get_string('receiptsinstructor:subject', 'plagiarism_turnitinsim');
         $eventdata->fullmessage       = html_to_text($message);
-        $eventdata->fullmessageformat = FORMAT_HTML;
+        $eventdata->fullmessageformat = FORMAT_PLAIN;
         $eventdata->fullmessagehtml   = $message;
         $eventdata->smallmessage      = '';
         $eventdata->notification      = 1; // This is only set to 0 for personal messages between users.
