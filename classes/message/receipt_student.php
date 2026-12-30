@@ -70,7 +70,7 @@ class receipt_student {
         $eventdata->userto            = $userid;
         $eventdata->subject           = get_string('receiptstudent:subject', 'plagiarism_turnitinsim');
         $eventdata->fullmessage       = html_to_text($message);
-        $eventdata->fullmessageformat = FORMAT_HTML;
+        $eventdata->fullmessageformat = FORMAT_PLAIN;
         $eventdata->fullmessagehtml   = $message;
         $eventdata->smallmessage      = '';
         $eventdata->notification      = 1;

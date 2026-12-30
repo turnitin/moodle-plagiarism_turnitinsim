@@ -88,6 +88,7 @@ final class receipt_test extends \advanced_testcase {
     /**
      * Test that the student receipt escapes every field.
      *
+     * @dataProvider striptags_provider
      * @param int $striptags Value for $CFG->formatstringstriptags.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('striptags_provider')]
@@ -109,6 +110,7 @@ final class receipt_test extends \advanced_testcase {
     /**
      * Test that the instructor receipt escapes every field.
      *
+     * @dataProvider striptags_provider
      * @param int $striptags Value for $CFG->formatstringstriptags.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('striptags_provider')]
@@ -203,6 +205,8 @@ final class receipt_test extends \advanced_testcase {
             $this->assertStringContainsString('Title&lt;img src=x onerror=alert(1)&gt;.txt', $message->fullmessagehtml);
             // The plain-text body has no HTML markup.
             $this->assertStringNotContainsString('<strong>', $message->fullmessage);
+            // html_to_text() decodes escaped user input, so fullmessage must not be declared as HTML.
+            $this->assertEquals(FORMAT_PLAIN, $message->fullmessageformat);
         }
     }
 }
